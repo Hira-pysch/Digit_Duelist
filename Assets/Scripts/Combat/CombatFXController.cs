@@ -39,6 +39,20 @@ namespace DigitDuelist
             }
         }
 
+        private void Start()
+        {
+            if (targetCamera == null)
+            {
+                targetCamera = Camera.main;
+            }
+
+            if (targetCamera != null)
+            {
+                originalCamPos = targetCamera.transform.localPosition;
+                originalFOV = targetCamera.fieldOfView;
+            }
+        }
+
         /// <summary>
         /// Spawns floating damage/XP text at a 3D world position that drifts upward and fades out.
         /// </summary>
@@ -116,10 +130,22 @@ namespace DigitDuelist
             if (targetCamera == null) targetCamera = Camera.main;
             if (targetCamera == null) return;
 
+            SettingsManager sm = SettingsManager.Instance;
+            if (sm != null)
+            {
+                if (sm.ReduceFlashing) intensity *= 0.35f; // Softer calm bump
+                if (sm.ReduceScreenEffects) intensity *= 0.5f;
+                if (intensity <= 0.01f) return;
+            }
+
             if (shakeCoroutine != null)
             {
                 StopCoroutine(shakeCoroutine);
                 targetCamera.transform.localPosition = originalCamPos;
+            }
+            else
+            {
+                originalCamPos = targetCamera.transform.localPosition;
             }
 
             shakeCoroutine = StartCoroutine(ShakeCameraRoutine(intensity, duration));
@@ -149,6 +175,10 @@ namespace DigitDuelist
         {
             if (targetCamera == null) targetCamera = Camera.main;
             if (targetCamera == null) return;
+
+            // When Reduce Screen Effects is enabled, avoid disorienting FOV punches
+            SettingsManager sm = SettingsManager.Instance;
+            if (sm != null && sm.ReduceScreenEffects) return;
 
             if (zoomCoroutine != null)
             {
@@ -192,6 +222,11 @@ namespace DigitDuelist
         /// </summary>
         public void SpawnHitSparks(Vector3 worldPos, Color color, int count = 16)
         {
+            SettingsManager sm = SettingsManager.Instance;
+            if (sm != null && sm.ReduceFlashing)
+            {
+                count = Mathf.Min(count, 8); // Gentle reduced sparks
+            }
             StartCoroutine(HitSparksRoutine(worldPos, color, count));
         }
 

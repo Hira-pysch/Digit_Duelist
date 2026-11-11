@@ -42,6 +42,11 @@ namespace DigitDuelist
                     case KeyCode.Keypad4:
                         return Keyboard.current[Key.Numpad4].wasPressedThisFrame;
 
+                    case KeyCode.Alpha5:
+                        return Keyboard.current[Key.Digit5].wasPressedThisFrame;
+                    case KeyCode.Keypad5:
+                        return Keyboard.current[Key.Numpad5].wasPressedThisFrame;
+
                     case KeyCode.Q:
                         return Keyboard.current.qKey.wasPressedThisFrame;
 
@@ -59,6 +64,9 @@ namespace DigitDuelist
 
                     case KeyCode.U:
                         return Keyboard.current.uKey.wasPressedThisFrame;
+
+                    case KeyCode.F8:
+                        return Keyboard.current.f8Key.wasPressedThisFrame;
                 }
             }
 #endif

@@ -32,8 +32,8 @@ namespace DigitDuelist.Editor
             GameObject playerGo = SetupCharacter(
                 "Player_Knight",
                 "Assets/SyntyStudios/PolygonKnights/Prefabs/Characters/Character_Knight_01_Blue.prefab",
-                new Vector3(-3.5f, 0f, 0f),
-                Quaternion.Euler(0f, 85f, 0f),
+                new Vector3(-CharacterDuelVisuals.DuelOffsetX, StageBackgroundManager.BattleGroundY, 0f),
+                Quaternion.Euler(0f, CharacterDuelVisuals.PlayerFacingYaw, 0f),
                 isPlayer: true,
                 "Assets/SyntyStudios/PolygonKnights/Prefabs/Weapons/SM_Wep_Broadsword_01.prefab",
                 "Assets/SyntyStudios/PolygonKnights/Prefabs/Weapons/SM_Wep_Shield_01.prefab"
@@ -42,8 +42,8 @@ namespace DigitDuelist.Editor
             GameObject enemyGo = SetupCharacter(
                 "Enemy_Challenger",
                 "Assets/SyntyStudios/PolygonKnights/Prefabs/Characters/Character_Soldier_01_Black.prefab",
-                new Vector3(3.5f, 0f, 0f),
-                Quaternion.Euler(0f, -85f, 0f),
+                new Vector3(CharacterDuelVisuals.DuelOffsetX, StageBackgroundManager.BattleGroundY, 0f),
+                Quaternion.Euler(0f, CharacterDuelVisuals.EnemyFacingYaw, 0f),
                 isPlayer: false,
                 "Assets/SyntyStudios/PolygonKnights/Prefabs/Weapons/SM_Wep_Halberd_01.prefab",
                 null
@@ -124,8 +124,8 @@ namespace DigitDuelist.Editor
 
             cam.orthographic = false;
             cam.fieldOfView = 48f;
-            cam.transform.position = new Vector3(0f, 2.5f, -8f);
-            cam.transform.rotation = Quaternion.Euler(12f, 0f, 0f);
+            cam.transform.position = new Vector3(0f, 0f, -8f);
+            cam.transform.rotation = Quaternion.identity;
         }
 
         private static void BuildArenaMap(Transform parent)
@@ -219,6 +219,7 @@ namespace DigitDuelist.Editor
                 charInstance.name = name;
                 charInstance.transform.position = pos;
                 charInstance.transform.rotation = rot;
+                charInstance.transform.localScale = Vector3.one * CharacterDuelVisuals.DuelScale;
                 Undo.RegisterCreatedObjectUndo(charInstance, $"Create {name}");
             }
             else
@@ -259,8 +260,9 @@ namespace DigitDuelist.Editor
                 {
                     GameObject wepGo = (GameObject)PrefabUtility.InstantiatePrefab(wepPrefab);
                     wepGo.transform.SetParent(rightHandSocket, false);
-                    wepGo.transform.localPosition = Vector3.zero;
+                    wepGo.transform.localPosition = new Vector3(3.2f, 0f, 0f);
                     wepGo.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
+                    wepGo.transform.localScale = Vector3.one * 100f;
                     rightWeaponInstance = wepGo.transform;
                 }
             }
@@ -273,8 +275,9 @@ namespace DigitDuelist.Editor
                 {
                     GameObject shieldGo = (GameObject)PrefabUtility.InstantiatePrefab(shieldPrefab);
                     shieldGo.transform.SetParent(leftHandSocket, false);
-                    shieldGo.transform.localPosition = Vector3.zero;
+                    shieldGo.transform.localPosition = new Vector3(-3.2f, 0f, 0f);
                     shieldGo.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                    shieldGo.transform.localScale = Vector3.one * 100f;
                     leftWeaponInstance = shieldGo.transform;
                 }
             }

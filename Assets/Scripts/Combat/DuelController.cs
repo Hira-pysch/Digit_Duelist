@@ -214,8 +214,12 @@ namespace DigitDuelist
         {
             FindCharacterVisuals();
 
-            Vector3 playerPos = playerVisuals != null ? playerVisuals.transform.position : new Vector3(-3f, 0f, 0f);
-            Vector3 enemyPos = enemyVisuals != null ? enemyVisuals.transform.position : new Vector3(3f, 0f, 0f);
+            Vector3 playerPos = playerVisuals != null
+                ? playerVisuals.DefaultWorldPosition
+                : new Vector3(-CharacterDuelVisuals.DuelOffsetX, StageBackgroundManager.BattleGroundY, 0f);
+            Vector3 enemyPos = enemyVisuals != null
+                ? enemyVisuals.DefaultWorldPosition
+                : new Vector3(CharacterDuelVisuals.DuelOffsetX, StageBackgroundManager.BattleGroundY, 0f);
 
             if (isCorrect)
             {

@@ -72,10 +72,10 @@ namespace DigitDuelist
                 canvasGo.AddComponent<GraphicRaycaster>();
             }
 
-            GameObject panelGo = new GameObject("UpgradeSelection_Panel");
+            GameObject panelGo = new GameObject("UpgradeSelection_Panel", typeof(RectTransform));
             panelGo.transform.SetParent(canvas.transform, false);
 
-            RectTransform rootRt = panelGo.AddComponent<RectTransform>();
+            RectTransform rootRt = panelGo.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
             rootRt.sizeDelta = Vector2.zero;
@@ -86,16 +86,16 @@ namespace DigitDuelist
             CanvasGroup cg = panelGo.AddComponent<CanvasGroup>();
 
             // Container
-            GameObject containerGo = new GameObject("CardContainer");
+            GameObject containerGo = new GameObject("CardContainer", typeof(RectTransform));
             containerGo.transform.SetParent(panelGo.transform, false);
-            RectTransform containerRt = containerGo.AddComponent<RectTransform>();
+            RectTransform containerRt = containerGo.GetComponent<RectTransform>();
             containerRt.anchoredPosition = Vector2.zero;
             containerRt.sizeDelta = new Vector2(1000, 600);
 
             // Title
-            GameObject titleGo = new GameObject("TitleText");
+            GameObject titleGo = new GameObject("TitleText", typeof(RectTransform));
             titleGo.transform.SetParent(containerGo.transform, false);
-            RectTransform titleRt = titleGo.AddComponent<RectTransform>();
+            RectTransform titleRt = titleGo.GetComponent<RectTransform>();
             titleRt.anchoredPosition = new Vector2(0, 200);
             titleRt.sizeDelta = new Vector2(900, 60);
             TextMeshProUGUI titleTmp = titleGo.AddComponent<TextMeshProUGUI>();
@@ -106,9 +106,9 @@ namespace DigitDuelist
             titleTmp.color = new Color(1f, 0.88f, 0.25f);
 
             // Subtitle
-            GameObject subGo = new GameObject("SubtitleText");
+            GameObject subGo = new GameObject("SubtitleText", typeof(RectTransform));
             subGo.transform.SetParent(containerGo.transform, false);
-            RectTransform subRt = subGo.AddComponent<RectTransform>();
+            RectTransform subRt = subGo.GetComponent<RectTransform>();
             subRt.anchoredPosition = new Vector2(0, 140);
             subRt.sizeDelta = new Vector2(900, 40);
             TextMeshProUGUI subTmp = subGo.AddComponent<TextMeshProUGUI>();
@@ -127,9 +127,9 @@ namespace DigitDuelist
 
             for (int i = 0; i < 3; i++)
             {
-                GameObject cardGo = new GameObject($"UpgradeCard_{i}");
+                GameObject cardGo = new GameObject($"UpgradeCard_{i}", typeof(RectTransform));
                 cardGo.transform.SetParent(containerGo.transform, false);
-                RectTransform cardRt = cardGo.AddComponent<RectTransform>();
+                RectTransform cardRt = cardGo.GetComponent<RectTransform>();
                 cardRt.anchoredPosition = new Vector2(xOffsets[i], -30);
                 cardRt.sizeDelta = new Vector2(280, 320);
 
@@ -138,9 +138,9 @@ namespace DigitDuelist
                 optionBgs[i] = cardImg;
 
                 // Card Title
-                GameObject cTitleGo = new GameObject("CardTitle");
+                GameObject cTitleGo = new GameObject("CardTitle", typeof(RectTransform));
                 cTitleGo.transform.SetParent(cardGo.transform, false);
-                RectTransform cTitleRt = cTitleGo.AddComponent<RectTransform>();
+                RectTransform cTitleRt = cTitleGo.GetComponent<RectTransform>();
                 cTitleRt.anchoredPosition = new Vector2(0, 110);
                 cTitleRt.sizeDelta = new Vector2(260, 45);
                 TextMeshProUGUI cTitleTmp = cTitleGo.AddComponent<TextMeshProUGUI>();
@@ -152,9 +152,9 @@ namespace DigitDuelist
                 optionTitles[i] = cTitleTmp;
 
                 // Card Desc
-                GameObject cDescGo = new GameObject("CardDesc");
+                GameObject cDescGo = new GameObject("CardDesc", typeof(RectTransform));
                 cDescGo.transform.SetParent(cardGo.transform, false);
-                RectTransform cDescRt = cDescGo.AddComponent<RectTransform>();
+                RectTransform cDescRt = cDescGo.GetComponent<RectTransform>();
                 cDescRt.anchoredPosition = new Vector2(0, 30);
                 cDescRt.sizeDelta = new Vector2(250, 90);
                 TextMeshProUGUI cDescTmp = cDescGo.AddComponent<TextMeshProUGUI>();
@@ -165,9 +165,9 @@ namespace DigitDuelist
                 optionDescs[i] = cDescTmp;
 
                 // Card Badge
-                GameObject badgeGo = new GameObject("CardBadge");
+                GameObject badgeGo = new GameObject("CardBadge", typeof(RectTransform));
                 badgeGo.transform.SetParent(cardGo.transform, false);
-                RectTransform badgeRt = badgeGo.AddComponent<RectTransform>();
+                RectTransform badgeRt = badgeGo.GetComponent<RectTransform>();
                 badgeRt.anchoredPosition = new Vector2(0, -40);
                 badgeRt.sizeDelta = new Vector2(200, 40);
                 TextMeshProUGUI badgeTmp = badgeGo.AddComponent<TextMeshProUGUI>();
@@ -179,9 +179,9 @@ namespace DigitDuelist
                 optionBadges[i] = badgeTmp;
 
                 // Select Button
-                GameObject btnGo = new GameObject($"Btn_SelectUpgrade_{i}");
+                GameObject btnGo = new GameObject($"Btn_SelectUpgrade_{i}", typeof(RectTransform));
                 btnGo.transform.SetParent(cardGo.transform, false);
-                RectTransform btnRt = btnGo.AddComponent<RectTransform>();
+                RectTransform btnRt = btnGo.GetComponent<RectTransform>();
                 btnRt.anchoredPosition = new Vector2(0, -110);
                 btnRt.sizeDelta = new Vector2(220, 50);
 
@@ -191,9 +191,9 @@ namespace DigitDuelist
                 Button btn = btnGo.AddComponent<Button>();
                 optionBtns[i] = btn;
 
-                GameObject btnLabel = new GameObject("Label");
+                GameObject btnLabel = new GameObject("Label", typeof(RectTransform));
                 btnLabel.transform.SetParent(btnGo.transform, false);
-                RectTransform lblRt = btnLabel.AddComponent<RectTransform>();
+                RectTransform lblRt = btnLabel.GetComponent<RectTransform>();
                 lblRt.anchorMin = Vector2.zero;
                 lblRt.anchorMax = Vector2.one;
                 lblRt.sizeDelta = Vector2.zero;

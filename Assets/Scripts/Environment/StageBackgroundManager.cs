@@ -30,7 +30,13 @@ namespace DigitDuelist
 
         [Header("Backdrop Sizing & Position")]
         [SerializeField] private float distanceFromCamera = 25f;
-        [SerializeField] private float paddingMultiplier = 1.15f;
+        [SerializeField] private float paddingMultiplier = 1.0f;
+
+        /// <summary>
+        /// World-space Y coordinate where the grassy ground surface of Plains_1 (and other stage backgrounds)
+        /// aligns at Z = 0 when Main Camera is at (0, 0, -8) with FOV 48.
+        /// </summary>
+        public const float BattleGroundY = -2.28f;
 
         [Header("Optional UI Image Binding")]
         [SerializeField] private Image uiBackgroundImage;
@@ -155,11 +161,11 @@ namespace DigitDuelist
         }
 
         /// <summary>
-        /// Backward-compatible alias for legacy callers.
+        /// Backward-compatible alias for Editor setup scripts.
         /// </summary>
         public void LoadBackgroundSpritesDirectlyFromUnity()
         {
-            EnsureMaterialsLoaded();
+            ReloadBackgroundsContextMenu();
         }
 
         private void LoadMaterials()
@@ -355,8 +361,9 @@ namespace DigitDuelist
             float frustumHeight = 2f * distanceFromCamera * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
             float frustumWidth = frustumHeight * aspect;
 
-            // Apply scale with padding multiplier to prevent any boundary clipping
-            Vector3 targetScale = new Vector3(frustumWidth * paddingMultiplier, frustumHeight * paddingMultiplier, 1f);
+            // Exact 1:1 frustum fit so the bottom grassy platform is never cropped off-screen
+            paddingMultiplier = 1.0f;
+            Vector3 targetScale = new Vector3(frustumWidth, frustumHeight, 1f);
             if (backdropRoot.transform.localScale != targetScale)
             {
                 backdropRoot.transform.localScale = targetScale;

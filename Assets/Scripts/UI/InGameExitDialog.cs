@@ -90,10 +90,10 @@ namespace DigitDuelist
                 canvasGo.AddComponent<GraphicRaycaster>();
             }
 
-            GameObject panelGo = new GameObject("InGameExit_Dialog");
+            GameObject panelGo = new GameObject("InGameExit_Dialog", typeof(RectTransform));
             panelGo.transform.SetParent(canvas.transform, false);
 
-            RectTransform rootRt = panelGo.AddComponent<RectTransform>();
+            RectTransform rootRt = panelGo.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;
             rootRt.anchorMax = Vector2.one;
             rootRt.sizeDelta = Vector2.zero;
@@ -104,9 +104,9 @@ namespace DigitDuelist
             CanvasGroup cg = panelGo.AddComponent<CanvasGroup>();
 
             // Modal Box
-            GameObject boxGo = new GameObject("ModalBox");
+            GameObject boxGo = new GameObject("ModalBox", typeof(RectTransform));
             boxGo.transform.SetParent(panelGo.transform, false);
-            RectTransform boxRt = boxGo.AddComponent<RectTransform>();
+            RectTransform boxRt = boxGo.GetComponent<RectTransform>();
             boxRt.anchoredPosition = Vector2.zero;
             boxRt.sizeDelta = new Vector2(560, 420);
 
@@ -114,9 +114,9 @@ namespace DigitDuelist
             boxBg.color = new Color(0.1f, 0.14f, 0.22f, 0.98f);
 
             // Title
-            GameObject titleGo = new GameObject("TitleText");
+            GameObject titleGo = new GameObject("TitleText", typeof(RectTransform));
             titleGo.transform.SetParent(boxGo.transform, false);
-            RectTransform titleRt = titleGo.AddComponent<RectTransform>();
+            RectTransform titleRt = titleGo.GetComponent<RectTransform>();
             titleRt.anchoredPosition = new Vector2(0, 140);
             titleRt.sizeDelta = new Vector2(520, 50);
             TextMeshProUGUI titleTmp = titleGo.AddComponent<TextMeshProUGUI>();
@@ -127,9 +127,9 @@ namespace DigitDuelist
             titleTmp.color = new Color(1f, 0.85f, 0.3f);
 
             // Subtitle
-            GameObject subGo = new GameObject("SubtitleText");
+            GameObject subGo = new GameObject("SubtitleText", typeof(RectTransform));
             subGo.transform.SetParent(boxGo.transform, false);
-            RectTransform subRt = subGo.AddComponent<RectTransform>();
+            RectTransform subRt = subGo.GetComponent<RectTransform>();
             subRt.anchoredPosition = new Vector2(0, 85);
             subRt.sizeDelta = new Vector2(500, 50);
             TextMeshProUGUI subTmp = subGo.AddComponent<TextMeshProUGUI>();
@@ -166,10 +166,10 @@ namespace DigitDuelist
 
         private static GameObject CreateDialogButton(Transform parent, string name, string label, Vector2 pos, Vector2 size, Color color)
         {
-            GameObject btnGo = new GameObject(name);
+            GameObject btnGo = new GameObject(name, typeof(RectTransform));
             btnGo.transform.SetParent(parent, false);
 
-            RectTransform rt = btnGo.AddComponent<RectTransform>();
+            RectTransform rt = btnGo.GetComponent<RectTransform>();
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
 
@@ -178,9 +178,9 @@ namespace DigitDuelist
 
             Button btn = btnGo.AddComponent<Button>();
 
-            GameObject lblGo = new GameObject("Label");
+            GameObject lblGo = new GameObject("Label", typeof(RectTransform));
             lblGo.transform.SetParent(btnGo.transform, false);
-            RectTransform lblRt = lblGo.AddComponent<RectTransform>();
+            RectTransform lblRt = lblGo.GetComponent<RectTransform>();
             lblRt.anchorMin = Vector2.zero;
             lblRt.anchorMax = Vector2.one;
             lblRt.sizeDelta = Vector2.zero;

@@ -17,24 +17,30 @@ namespace DigitDuelist
         [SerializeField] private AudioSource musicSource;
 
         [Header("Custom Audio Clips (Optional Overrides)")]
+        [SerializeField] private AudioClip customBackgroundMusic;
         [SerializeField] private AudioClip customCorrectChime;
         [SerializeField] private AudioClip customWrongBoing;
         [SerializeField] private AudioClip customStreakFanfare;
         [SerializeField] private AudioClip customBubblePop;
         [SerializeField] private AudioClip customFreezeSound;
         [SerializeField] private AudioClip customButtonClick;
+        [SerializeField] private AudioClip customEyeCareChime;
 
         [Header("Volume Settings (0.0 to 1.0)")]
-        [Range(0f, 1f)] [SerializeField] private float sfxVolume = 0.85f;
-        [Range(0f, 1f)] [SerializeField] private float musicVolume = 0.65f;
+        [Range(0f, 1f)] [SerializeField] private float sfxVolume = 0.80f;
+        [Range(0f, 1f)] [SerializeField] private float musicVolume = 0.70f;
+        [SerializeField] private bool sfxMuted = false;
+        [SerializeField] private bool musicMuted = false;
 
         // Cached procedural clips
+        private AudioClip proceduralMusic;
         private AudioClip proceduralChime;
         private AudioClip proceduralBoing;
         private AudioClip proceduralFanfare;
         private AudioClip proceduralBubblePop;
         private AudioClip proceduralFreeze;
         private AudioClip proceduralClick;
+        private AudioClip proceduralEyeCareChime;
 
         private const int SampleRate = 44100;
 
@@ -73,8 +79,93 @@ namespace DigitDuelist
             }
 
             EnsureAudioSources();
-            LoadVolumePreferences();
             GenerateProceduralClips();
+            HookSettingsManager();
+            StartBackgroundMusic();
+        }
+
+        private void Start()
+        {
+            HookSettingsManager();
+            StartBackgroundMusic();
+        }
+
+        private void OnDestroy()
+        {
+            if (SettingsManager.Instance != null)
+            {
+                SettingsManager.Instance.OnMusicSettingsChanged -= HandleMusicSettingsChanged;
+                SettingsManager.Instance.OnSfxSettingsChanged -= HandleSfxSettingsChanged;
+            }
+        }
+
+        private void HookSettingsManager()
+        {
+            SettingsManager sm = SettingsManager.Instance ?? FindFirstObjectByType<SettingsManager>();
+            if (sm != null)
+            {
+                sm.OnMusicSettingsChanged -= HandleMusicSettingsChanged;
+                sm.OnMusicSettingsChanged += HandleMusicSettingsChanged;
+                sm.OnSfxSettingsChanged -= HandleSfxSettingsChanged;
+                sm.OnSfxSettingsChanged += HandleSfxSettingsChanged;
+
+                HandleMusicSettingsChanged(sm.MusicEnabled, sm.MusicVolume);
+                HandleSfxSettingsChanged(sm.SfxEnabled, sm.SfxVolume);
+            }
+            else
+            {
+                LoadVolumePreferences();
+            }
+        }
+
+        private void HandleMusicSettingsChanged(bool enabled, float volume)
+        {
+            musicMuted = !enabled;
+            musicVolume = volume;
+            if (musicSource != null)
+            {
+                musicSource.volume = musicMuted ? 0f : musicVolume;
+                if (enabled && !musicSource.isPlaying)
+                {
+                    musicSource.Play();
+                }
+                else if (!enabled && musicSource.isPlaying)
+                {
+                    musicSource.Pause();
+                }
+            }
+        }
+
+        private void HandleSfxSettingsChanged(bool enabled, float volume)
+        {
+            sfxMuted = !enabled;
+            sfxVolume = volume;
+            if (sfxSource != null)
+            {
+                sfxSource.volume = sfxMuted ? 0f : sfxVolume;
+            }
+        }
+
+        private void StartBackgroundMusic()
+        {
+            if (musicSource == null) return;
+
+            AudioClip clipToPlay = customBackgroundMusic != null ? customBackgroundMusic : proceduralMusic;
+            if (clipToPlay != null && musicSource.clip != clipToPlay)
+            {
+                musicSource.clip = clipToPlay;
+                musicSource.loop = true;
+            }
+
+            SettingsManager sm = SettingsManager.Instance;
+            bool shouldPlay = sm == null ? true : sm.MusicEnabled;
+            float vol = sm == null ? musicVolume : sm.MusicVolume;
+
+            musicSource.volume = shouldPlay ? vol : 0f;
+            if (shouldPlay && !musicSource.isPlaying && musicSource.clip != null)
+            {
+                musicSource.Play();
+            }
         }
 
         private void EnsureAudioSources()
@@ -92,17 +183,22 @@ namespace DigitDuelist
                 musicSource.loop = true;
             }
 
-            sfxSource.volume = sfxVolume;
-            musicSource.volume = musicVolume;
+            sfxSource.volume = sfxMuted ? 0f : sfxVolume;
+            musicSource.volume = musicMuted ? 0f : musicVolume;
         }
 
         private void LoadVolumePreferences()
         {
-            sfxVolume = PlayerPrefs.GetFloat("KidAudio_SFXVolume", 0.85f);
-            musicVolume = PlayerPrefs.GetFloat("KidAudio_MusicVolume", 0.65f);
+            sfxVolume = PlayerPrefs.GetFloat("KidAudio_SFXVolume", 0.80f);
+            musicVolume = PlayerPrefs.GetFloat("KidAudio_MusicVolume", 0.70f);
         }
 
         #region Public Playback API
+
+        public void PlayEyeCareChime()
+        {
+            PlayClip(customEyeCareChime != null ? customEyeCareChime : proceduralEyeCareChime);
+        }
 
         public void PlayCorrectAnswer()
         {
@@ -154,6 +250,87 @@ namespace DigitDuelist
             proceduralBubblePop = CreateBubblePop("KidBubble", 0.22f);
             proceduralFreeze = CreateSparkleFreeze("KidFreeze", 0.5f);
             proceduralClick = CreateSoftClick("KidClick", 0.08f);
+            proceduralEyeCareChime = CreateEyeCareGentleChime("KidEyeCareChime", 1.2f);
+            proceduralMusic = CreateGentleFantasyBGM("KidFantasyBGM", 6.4f);
+        }
+
+        private AudioClip CreateEyeCareGentleChime(string name, float duration)
+        {
+            int totalSamples = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[totalSamples];
+            float[] chordFreqs = new float[] { 523.25f, 659.25f, 783.99f, 1046.50f }; // C5, E5, G5, C6
+
+            for (int i = 0; i < totalSamples; i++)
+            {
+                float t = (float)i / SampleRate;
+                float norm = (float)i / totalSamples;
+                float envelope = Mathf.Exp(-norm * 3.8f);
+
+                float wave = 0f;
+                for (int c = 0; c < chordFreqs.Length; c++)
+                {
+                    float delay = c * 0.08f;
+                    if (t >= delay)
+                    {
+                        float localT = t - delay;
+                        float noteEnv = Mathf.Exp(-localT * 3.2f);
+                        wave += Mathf.Sin(2f * Mathf.PI * chordFreqs[c] * localT) * noteEnv;
+                        wave += 0.35f * Mathf.Sin(4f * Mathf.PI * chordFreqs[c] * localT) * noteEnv;
+                    }
+                }
+
+                samples[i] = (wave / chordFreqs.Length) * envelope * 0.75f;
+            }
+
+            AudioClip clip = AudioClip.Create(name, totalSamples, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private AudioClip CreateGentleFantasyBGM(string name, float duration)
+        {
+            int totalSamples = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[totalSamples];
+
+            // 16-note gentle fantasy RPG arpeggio sequence (D minor / F major peaceful glade)
+            float[] melody = new float[]
+            {
+                293.66f, 349.23f, 440.00f, 523.25f,
+                392.00f, 440.00f, 349.23f, 293.66f,
+                261.63f, 329.63f, 392.00f, 523.25f,
+                440.00f, 392.00f, 349.23f, 293.66f
+            };
+
+            float noteDuration = duration / melody.Length;
+            int noteSamples = Mathf.CeilToInt(SampleRate * noteDuration);
+
+            for (int i = 0; i < totalSamples; i++)
+            {
+                float t = (float)i / SampleRate;
+                int noteIdx = Mathf.Clamp(i / noteSamples, 0, melody.Length - 1);
+                float freq = melody[noteIdx];
+
+                float noteLocalT = (i % noteSamples) / (float)SampleRate;
+                // Soft plucked lute/harp decay
+                float noteEnv = Mathf.Exp(-noteLocalT * 4.2f) * Mathf.Sin(Mathf.Clamp01(noteLocalT * 120f) * Mathf.PI * 0.5f);
+
+                // Fundamental + warm octave & fifth overtones
+                float s1 = Mathf.Sin(2f * Mathf.PI * freq * t);
+                float s2 = 0.35f * Mathf.Sin(4f * Mathf.PI * freq * t);
+                float s3 = 0.18f * Mathf.Sin(6f * Mathf.PI * freq * t);
+
+                // Seamless loop edge smoothing (fade in 50ms, fade out 50ms)
+                float edgeFade = 1f;
+                float edgeSamples = SampleRate * 0.05f;
+                if (i < edgeSamples) edgeFade = i / edgeSamples;
+                else if (i > totalSamples - edgeSamples) edgeFade = (totalSamples - i) / edgeSamples;
+
+                samples[i] = (s1 + s2 + s3) * noteEnv * edgeFade * 0.40f;
+            }
+
+            AudioClip clip = AudioClip.Create(name, totalSamples, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         private AudioClip CreateArpeggioChime(string name, float[] freqs, float duration)

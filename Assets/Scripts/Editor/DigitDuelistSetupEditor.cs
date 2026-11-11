@@ -57,11 +57,12 @@ namespace DigitDuelist.Editor
             GameObject mainMenuPanel = CreatePanel("MainMenu_Panel", canvasRoot, new Color(0.08f, 0.1f, 0.15f, 0.95f), true);
             GameObject gameModePanel = CreatePanel("GameMode_Panel", canvasRoot, new Color(0.08f, 0.12f, 0.18f, 0.95f), true);
             GameObject gameplayPanel = CreatePanel("Gameplay_Panel", canvasRoot, new Color(0f, 0f, 0f, 0f), false); // Transparent - MUST NOT BLOCK RAYCASTS
-            GameObject pauseMenuPanel = CreatePanel("PauseMenu_Panel", canvasRoot, new Color(0.05f, 0.05f, 0.08f, 0.92f), true);
-            GameObject postLevelPanel = CreatePanel("PostLevel_Panel", canvasRoot, new Color(0.06f, 0.14f, 0.1f, 0.96f), true);
-            GameObject settingsPanel = CreatePanel("Settings_Panel", canvasRoot, new Color(0.08f, 0.1f, 0.14f, 0.95f), true);
-            GameObject gameOverPanel = CreatePanel("GameOver_Panel", canvasRoot, new Color(0.18f, 0.06f, 0.06f, 0.96f), true);
-            GameObject notificationContainer = CreatePanel("Notification_Panel", canvasRoot, new Color(0.1f, 0.4f, 0.7f, 0.95f), false, new Vector2(0.5f, 0.9f), new Vector2(500, 70));
+            GameObject pauseMenuPanel = CreatePanel("PauseMenu_Panel", canvasRoot, new Color(0.04f, 0.05f, 0.09f, 0.82f), true);
+            GameObject postLevelPanel = CreatePanel("PostLevel_Panel", canvasRoot, new Color(0.04f, 0.05f, 0.09f, 0.82f), true);
+            GameObject settingsPanel = CreatePanel("Settings_Panel", canvasRoot, new Color(0.04f, 0.05f, 0.09f, 0.82f), true);
+            GameObject gameOverPanel = CreatePanel("GameOver_Panel", canvasRoot, new Color(0.04f, 0.05f, 0.09f, 0.82f), true);
+            GameObject notificationContainer = CreatePanel("Notification_Panel", canvasRoot, new Color(0.08f, 0.14f, 0.24f, 0.94f), false, new Vector2(0.5f, 1f), new Vector2(380, 48));
+            notificationContainer.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -28);
 
             // Populate Main Menu Panel
             CreateTitle(mainMenuPanel.transform, "DIGIT DUELIST", new Vector2(0, 220), 72, new Color(1f, 0.85f, 0.3f));
@@ -115,14 +116,14 @@ namespace DigitDuelist.Editor
             // Pause button Top-Right
             CreateButton(gameplayPanel.transform, "Btn_HUD_Pause", "⏸ PAUSE", new Vector2(800, 480), new Vector2(160, 50), ButtonActionType.PauseGame, new Color(0.3f, 0.35f, 0.45f));
 
-            // Player & Enemy Health Bars
-            Slider playerSlider = CreateHealthBar(gameplayPanel.transform, "PlayerHealthBar", new Vector2(-550, -250), new Color(0.2f, 0.75f, 0.3f));
-            TextMeshProUGUI playerHpText = CreateBadge(gameplayPanel.transform, "HP: 100 / 100", new Vector2(-550, -200), 22, TextAlignmentOptions.Center);
-            CreateBadge(gameplayPanel.transform, "Player (Knight)", new Vector2(-550, -290), 20, TextAlignmentOptions.Center, new Color(0.8f, 0.9f, 1f));
+            // Player & Enemy Health Bars (Positioned directly above each fighter)
+            Slider playerSlider = CreateHealthBar(gameplayPanel.transform, "PlayerHealthBar", new Vector2(-620, 94), new Color(0.2f, 0.75f, 0.3f));
+            TextMeshProUGUI playerHpText = CreateBadge(gameplayPanel.transform, "100 / 100", new Vector2(-620, 126), 22, TextAlignmentOptions.Center);
+            CreateBadge(gameplayPanel.transform, "Player (Knight)", new Vector2(-620, 62), 20, TextAlignmentOptions.Center, new Color(0.8f, 0.9f, 1f));
 
-            Slider enemySlider = CreateHealthBar(gameplayPanel.transform, "EnemyHealthBar", new Vector2(550, -250), new Color(0.85f, 0.2f, 0.2f));
-            TextMeshProUGUI enemyHpText = CreateBadge(gameplayPanel.transform, "Enemy: 50 / 50", new Vector2(550, -200), 22, TextAlignmentOptions.Center);
-            TextMeshProUGUI enemyName = CreateBadge(gameplayPanel.transform, "Enemy Challenger", new Vector2(550, -290), 20, TextAlignmentOptions.Center, new Color(1f, 0.8f, 0.8f));
+            Slider enemySlider = CreateHealthBar(gameplayPanel.transform, "EnemyHealthBar", new Vector2(620, 94), new Color(0.85f, 0.2f, 0.2f));
+            TextMeshProUGUI enemyHpText = CreateBadge(gameplayPanel.transform, "100 / 100", new Vector2(620, 126), 22, TextAlignmentOptions.Center);
+            TextMeshProUGUI enemyName = CreateBadge(gameplayPanel.transform, "Enemy Challenger", new Vector2(620, 62), 20, TextAlignmentOptions.Center, new Color(1f, 0.8f, 0.8f));
 
             // Turn Timer Bar
             Slider timerSlider = CreateHealthBar(gameplayPanel.transform, "TimerBar", new Vector2(0, 140), new Color(1f, 0.85f, 0.25f), new Vector2(600, 16));
@@ -196,6 +197,16 @@ namespace DigitDuelist.Editor
             SetPrivateField(uiManager, "gameOverLevelText", gameOverLevel);
             SetPrivateField(uiManager, "notificationContainer", notificationContainer);
             SetPrivateField(uiManager, "notificationText", notifText);
+
+            // Ensure only MainMenu is active by default to prevent overlapping/bleeding in Edit Mode
+            mainMenuPanel.SetActive(true);
+            gameModePanel.SetActive(false);
+            gameplayPanel.SetActive(false);
+            pauseMenuPanel.SetActive(false);
+            postLevelPanel.SetActive(false);
+            settingsPanel.SetActive(false);
+            gameOverPanel.SetActive(false);
+            notificationContainer.SetActive(false);
 
             EditorUtility.SetDirty(gameManager);
             EditorUtility.SetDirty(duelController);

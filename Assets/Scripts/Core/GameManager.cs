@@ -54,6 +54,7 @@ namespace DigitDuelist
         public GameState CurrentState => currentState;
         public GameState PreviousState => previousState;
         public PlayerData CurrentPlayerData => currentPlayerData;
+        public GameObject SettingsPanel => settingsPanel;
 
         private void Awake()
         {
@@ -73,6 +74,7 @@ namespace DigitDuelist
             }
 
             FindSubsystems();
+            UpdateUIPanels();
         }
 
         private void Start()
@@ -99,6 +101,21 @@ namespace DigitDuelist
                 {
                     CloseSettings();
                 }
+                else if (currentState == GameState.ModeSelection)
+                {
+                    OnBackToMainMenuFromModeSelect();
+                }
+            }
+
+            // Keyboard navigation during Mode Selection (1 = Add, 2 = Sub, 3 = Mult, 4 = Div, 5 = MDAS, B = Back)
+            if (currentState == GameState.ModeSelection)
+            {
+                if (GameInput.GetKeyDown(KeyCode.Alpha1) || GameInput.GetKeyDown(KeyCode.Keypad1)) SelectAdditionMode();
+                else if (GameInput.GetKeyDown(KeyCode.Alpha2) || GameInput.GetKeyDown(KeyCode.Keypad2)) SelectSubtractionMode();
+                else if (GameInput.GetKeyDown(KeyCode.Alpha3) || GameInput.GetKeyDown(KeyCode.Keypad3)) SelectMultiplicationMode();
+                else if (GameInput.GetKeyDown(KeyCode.Alpha4) || GameInput.GetKeyDown(KeyCode.Keypad4)) SelectDivisionMode();
+                else if (GameInput.GetKeyDown(KeyCode.Alpha5) || GameInput.GetKeyDown(KeyCode.Keypad5)) SelectMDASMode();
+                else if (GameInput.GetKeyDown(KeyCode.B)) OnBackToMainMenuFromModeSelect();
             }
 
             // Debug Shortcut: Press 'L' during Gameplay to jump directly to Level 5 Boss!
@@ -127,6 +144,8 @@ namespace DigitDuelist
             if (FindFirstObjectByType<AssistSpellsController>() == null) gameObject.AddComponent<AssistSpellsController>();
             if (FindFirstObjectByType<KidFeedbackManager>() == null) gameObject.AddComponent<KidFeedbackManager>();
             if (FindFirstObjectByType<SkinCustomizationManager>() == null) gameObject.AddComponent<SkinCustomizationManager>();
+            if (FindFirstObjectByType<SettingsManager>() == null) gameObject.AddComponent<SettingsManager>();
+            if (FindFirstObjectByType<EyeCareReminderManager>() == null) gameObject.AddComponent<EyeCareReminderManager>();
         }
 
         /// <summary>
