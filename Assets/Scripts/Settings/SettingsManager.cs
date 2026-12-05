@@ -16,10 +16,10 @@ namespace DigitDuelist
         public static SettingsManager Instance { get; private set; }
 
         #region PlayerPrefs Keys Constants
-        private const string KeyMusicEnabled = "Settings_MusicEnabled";
-        private const string KeyMusicVolume = "Settings_MusicVolume";
-        private const string KeySfxEnabled = "Settings_SFXEnabled";
-        private const string KeySfxVolume = "Settings_SFXVolume";
+        public const string KeyMusicEnabled = "Settings_MusicEnabled";
+        public const string KeyMusicVolume = "Settings_MusicVolume";
+        public const string KeySfxEnabled = "Settings_SFXEnabled";
+        public const string KeySfxVolume = "Settings_SFXVolume";
 
         private const string KeyEyeCareEnabled = "Settings_EyeCareEnabled";
         private const string KeyEyeCareInterval = "Settings_EyeCareInterval";

@@ -118,12 +118,40 @@ namespace DigitDuelist
             }
         }
 
+        /// <summary>
+        /// Yields procedural fallback BGM playback whenever a dedicated scene GameplayBGMController
+        /// is active so two BGM tracks never overlap, while keeping all SFX intact.
+        /// </summary>
+        public void SyncWithSceneBGM()
+        {
+            if (musicSource == null) return;
+
+            if (GameplayBGMController.HasActiveSceneBGM)
+            {
+                musicSource.volume = 0f;
+                if (musicSource.isPlaying)
+                {
+                    musicSource.Stop();
+                }
+            }
+        }
+
         private void HandleMusicSettingsChanged(bool enabled, float volume)
         {
             musicMuted = !enabled;
             musicVolume = volume;
             if (musicSource != null)
             {
+                if (GameplayBGMController.HasActiveSceneBGM)
+                {
+                    musicSource.volume = 0f;
+                    if (musicSource.isPlaying)
+                    {
+                        musicSource.Stop();
+                    }
+                    return;
+                }
+
                 musicSource.volume = musicMuted ? 0f : musicVolume;
                 if (enabled && !musicSource.isPlaying)
                 {
@@ -149,6 +177,16 @@ namespace DigitDuelist
         private void StartBackgroundMusic()
         {
             if (musicSource == null) return;
+
+            if (GameplayBGMController.HasActiveSceneBGM)
+            {
+                musicSource.volume = 0f;
+                if (musicSource.isPlaying)
+                {
+                    musicSource.Stop();
+                }
+                return;
+            }
 
             AudioClip clipToPlay = customBackgroundMusic != null ? customBackgroundMusic : proceduralMusic;
             if (clipToPlay != null && musicSource.clip != clipToPlay)
