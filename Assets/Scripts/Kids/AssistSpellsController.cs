@@ -84,6 +84,10 @@ namespace DigitDuelist
             isTimerFrozen = false;
 
             DestroyBubbleVfx();
+            if (duelController != null && duelController.PlayerVisuals != null)
+            {
+                duelController.PlayerVisuals.SetGuarding(false);
+            }
 
             NotifyCharges();
         }
@@ -206,6 +210,10 @@ namespace DigitDuelist
             hasActiveBubbleShield = true;
 
             SpawnBubbleVfx();
+            if (duelController != null && duelController.PlayerVisuals != null)
+            {
+                duelController.PlayerVisuals.SetGuarding(true);
+            }
 
             if (KidAudioManager.Instance != null) KidAudioManager.Instance.PlayBubbleShield();
 
@@ -233,6 +241,10 @@ namespace DigitDuelist
 
             hasActiveBubbleShield = false;
             DestroyBubbleVfx();
+            if (duelController != null && duelController.PlayerVisuals != null)
+            {
+                duelController.PlayerVisuals.SetGuarding(false);
+            }
 
             if (KidAudioManager.Instance != null) KidAudioManager.Instance.PlayBubbleShield();
 

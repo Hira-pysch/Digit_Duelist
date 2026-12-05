@@ -70,6 +70,14 @@ namespace DigitDuelist.Editor
 
                 SetPrivateField(duel, "playerVisuals", pVis);
                 SetPrivateField(duel, "enemyVisuals", eVis);
+
+                if (pVis != null && eVis != null)
+                {
+                    pVis.SetOpponentTarget(eVis.transform);
+                    eVis.SetOpponentTarget(pVis.transform);
+                    EditorUtility.SetDirty(pVis);
+                    EditorUtility.SetDirty(eVis);
+                }
             }
 
             EditorUtility.SetDirty(duel);
@@ -282,11 +290,32 @@ namespace DigitDuelist.Editor
                 }
             }
 
+            // Bind default DuelFighter Animator Controller if available
+            Animator charAnimator = charInstance.GetComponentInChildren<Animator>();
+            if (charAnimator != null)
+            {
+                RuntimeAnimatorController duelControllerAsset = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(
+                    "Assets/Resources/Animators/DuelFighter.controller");
+                if (duelControllerAsset != null)
+                {
+                    charAnimator.runtimeAnimatorController = duelControllerAsset;
+                }
+                charAnimator.applyRootMotion = false;
+                EditorUtility.SetDirty(charAnimator);
+            }
+
             // Attach CharacterDuelVisuals
             CharacterDuelVisuals visuals = charInstance.GetComponent<CharacterDuelVisuals>() ?? Undo.AddComponent<CharacterDuelVisuals>(charInstance);
             SetPrivateField(visuals, "isPlayer", isPlayer);
             SetPrivateField(visuals, "weaponRightHand", rightWeaponInstance ?? rightHandSocket);
             SetPrivateField(visuals, "shieldLeftHand", leftWeaponInstance ?? leftHandSocket);
+            SetPrivateField(visuals, "animator", charAnimator);
+            SetPrivateField(visuals, "stanceProfile", isPlayer
+                ? FighterStanceProfile.CreatePlayerKnightPreset()
+                : FighterStanceProfile.CreateEnemyChallengerPreset());
+            SetPrivateField(visuals, "lungeDistance", 1.85f);
+            SetPrivateField(visuals, "attackDuration", 0.48f);
+            SetPrivateField(visuals, "recoilDistance", 0.45f);
 
             EditorUtility.SetDirty(visuals);
             EditorUtility.SetDirty(charInstance);

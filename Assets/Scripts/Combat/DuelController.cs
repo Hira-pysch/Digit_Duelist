@@ -75,6 +75,12 @@ namespace DigitDuelist
                     else if (!v.IsPlayer && enemyVisuals == null) enemyVisuals = v;
                 }
             }
+
+            if (playerVisuals != null && enemyVisuals != null)
+            {
+                playerVisuals.SetOpponentTarget(enemyVisuals.transform);
+                enemyVisuals.SetOpponentTarget(playerVisuals.transform);
+            }
         }
 
         private void Update()
@@ -92,6 +98,12 @@ namespace DigitDuelist
 
             currentTurnTimeRemaining -= Time.deltaTime;
             OnTimerTick?.Invoke(Mathf.Max(0, currentTurnTimeRemaining), timePerTurn);
+
+            // Heighten subtle fighter readiness as the turn timer nears zero
+            float urgencyBoost = currentTurnTimeRemaining <= 4f ? 0.16f : 0f;
+            float streakBoost = Mathf.Min(currentStreak, 4) * 0.04f;
+            if (playerVisuals != null) playerVisuals.SetCombatReadiness(1f + streakBoost + urgencyBoost);
+            if (enemyVisuals != null) enemyVisuals.SetCombatReadiness(1f + urgencyBoost);
 
             if (currentTurnTimeRemaining <= 0f)
             {
@@ -146,8 +158,16 @@ namespace DigitDuelist
             OnEnemyHealthChanged?.Invoke(enemyCurrentHealth, enemyMaxHealth);
             OnStreakChanged?.Invoke(currentStreak);
 
-            if (playerVisuals != null) playerVisuals.ResetStance();
-            if (enemyVisuals != null) enemyVisuals.ResetStance();
+            if (playerVisuals != null)
+            {
+                playerVisuals.ResetStance();
+                playerVisuals.SetCombatReadiness(1f);
+            }
+            if (enemyVisuals != null)
+            {
+                enemyVisuals.ResetStance();
+                enemyVisuals.SetCombatReadiness(isBoss ? 1.15f : 1f);
+            }
 
             NextTurn(playerData);
         }
@@ -325,13 +345,49 @@ namespace DigitDuelist
                 currentStreak = 0;
                 OnStreakChanged?.Invoke(currentStreak);
 
-                // Check if Bubble Shield absorbs the mistake
-                bool shieldAbsorbed = (AssistSpellsController.Instance != null && AssistSpellsController.Instance.TryAbsorbDamageWithShield());
+                // Check if Bubble Shield absorbs the mistake with a crisp guard block
+                bool hasBubbleShield = (AssistSpellsController.Instance != null && AssistSpellsController.Instance.HasActiveBubbleShield);
 
-                if (shieldAbsorbed)
+                if (hasBubbleShield)
                 {
-                    // Shield completely absorbed the mistake! No health lost!
-                    yield return new WaitForSeconds(0.45f);
+                    Vector3 enemyAttackDir = (playerPos - enemyPos).normalized;
+                    if (enemyAttackDir == Vector3.zero) enemyAttackDir = Vector3.left;
+
+                    if (enemyVisuals != null)
+                    {
+                        enemyVisuals.PlayAttack(enemyAttackDir, () =>
+                        {
+                            if (AssistSpellsController.Instance != null)
+                            {
+                                AssistSpellsController.Instance.TryAbsorbDamageWithShield();
+                            }
+
+                            if (playerVisuals != null)
+                            {
+                                playerVisuals.PlayGuard(enemyAttackDir);
+                            }
+
+                            if (CombatFXController.Instance != null)
+                            {
+                                CombatFXController.Instance.ShakeCamera(0.14f, 0.14f);
+                                CombatFXController.Instance.SpawnHitSparks(playerPos + Vector3.up * 1.1f, new Color(0.35f, 0.95f, 0.85f), 12);
+                            }
+                        });
+
+                        yield return new WaitForSeconds(0.62f);
+
+                        // Guarantee shield consumption even if attack coroutine was interrupted
+                        if (AssistSpellsController.Instance != null && AssistSpellsController.Instance.HasActiveBubbleShield)
+                        {
+                            AssistSpellsController.Instance.TryAbsorbDamageWithShield();
+                        }
+                    }
+                    else
+                    {
+                        AssistSpellsController.Instance.TryAbsorbDamageWithShield();
+                        if (playerVisuals != null) playerVisuals.PlayGuard(enemyAttackDir);
+                        yield return new WaitForSeconds(0.45f);
+                    }
                 }
                 else
                 {

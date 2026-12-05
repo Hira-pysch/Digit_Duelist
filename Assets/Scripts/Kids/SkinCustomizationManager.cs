@@ -177,6 +177,12 @@ namespace DigitDuelist
                 newMesh.name = "CharacterMesh";
                 newMesh.transform.localPosition = Vector3.zero;
                 newMesh.transform.localRotation = Quaternion.identity;
+
+                CharacterDuelVisuals visuals = playerGo.GetComponent<CharacterDuelVisuals>();
+                if (visuals != null)
+                {
+                    visuals.RefreshVisualBindings();
+                }
             }
 #endif
         }

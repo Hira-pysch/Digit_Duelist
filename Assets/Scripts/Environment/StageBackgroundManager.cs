@@ -362,7 +362,7 @@ namespace DigitDuelist
             if (Application.isPlaying)
             {
                 const float defaultHalfV = 0.4452287f; // tan(24 deg)
-                float minHalfH = 5.4f / 8.0f;          // Keeps +/-4.1 world characters inside view
+                float minHalfH = 5.5f / 8.0f;          // Keeps +/-4.2 world characters inside view
                 float neededHalfV = Mathf.Max(defaultHalfV, minHalfH / Mathf.Max(0.42f, aspect));
                 float responsiveFov = Mathf.Clamp(2f * Mathf.Atan(neededHalfV) * Mathf.Rad2Deg, 48f, 92f);
                 if (Mathf.Abs(targetCamera.fieldOfView - responsiveFov) > 0.05f)
