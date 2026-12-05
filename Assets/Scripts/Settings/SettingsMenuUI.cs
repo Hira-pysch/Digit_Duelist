@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -6,108 +5,76 @@ using TMPro;
 namespace DigitDuelist
 {
     /// <summary>
-    /// Builds and drives the child-friendly, pixel-art fantasy RPG Settings Menu.
-    /// Provides four clean, colorful sections accessible via header tabs:
-    /// 1. 🎵 Audio Settings (Music on/off + 0-100% volume, SFX on/off + 0-100% volume)
-    /// 2. 👁️ Eye Care Reminder (20-20-20 rule, 15/20/30 min intervals, sound toggle, auto-pause toggle, test break button)
-    /// 3. 🖥️ Display & Comfort (Brightness slider 50-100%, UI Scale Small/Med/Large, Text Size Small/Med/Large, Screen Effects toggle)
-    /// 4. 🛡️ Reduced Flashing (Dedicated eye protection toggle for calming strobes & hit flashes)
-    /// Footer: Reset to Defaults and Back buttons.
+    /// Builds and drives the tactile medieval wooden-and-felt board-game Settings Menu.
+    /// Preserves all existing SettingsManager, EyeCareReminderManager, GameManager, and
+    /// KidAudioManager bindings while rendering procedural 9-slice wooden planks, embossed
+    /// golden-tan icons, animated cream-gold pill toggle switches, wooden sliders/steppers,
+    /// and a recessed mossy-olive felt footer with a pill-shaped "Close" button.
     /// </summary>
     public class SettingsMenuUI : MonoBehaviour
     {
         public static SettingsMenuUI Instance { get; private set; }
 
-        private enum SettingsTab
-        {
-            Audio,
-            EyeCare,
-            Display,
-            Flashing
-        }
+        private const float BaseCardWidth = 560f;
+        private const float BaseCardHeight = 740f;
+        private const float TopPlaqueOverflow = 22f;
 
-        private SettingsTab activeTab = SettingsTab.Audio;
-
-        // Parent card references
+        // Structural references
         private GameObject settingsRootPanel;
         private RectTransform cardContainer;
-        private RectTransform contentContainer;
-
-        // Tab Buttons
-        private Button tabAudioBtn;
-        private Button tabEyeCareBtn;
-        private Button tabDisplayBtn;
-        private Button tabFlashingBtn;
-        private Image tabAudioImg;
-        private Image tabEyeCareImg;
-        private Image tabDisplayImg;
-        private Image tabFlashingImg;
-
-        // Section Panels
-        private GameObject panelAudio;
-        private GameObject panelEyeCare;
-        private GameObject panelDisplay;
-        private GameObject panelFlashing;
+        private ScrollRect settingsScrollRect;
+        private Vector2 lastViewportSize;
 
         // Audio Controls
-        private Button toggleMusicBtn;
-        private TextMeshProUGUI toggleMusicTxt;
+        private WoodenPillToggle toggleMusic;
         private Slider sliderMusic;
-        private TextMeshProUGUI labelMusicPercent;
+        private ShadowedText labelMusicPercent;
+        private CanvasGroup musicSliderGroup;
 
-        private Button toggleSfxBtn;
-        private TextMeshProUGUI toggleSfxTxt;
+        private WoodenPillToggle toggleSfx;
         private Slider sliderSfx;
-        private TextMeshProUGUI labelSfxPercent;
+        private ShadowedText labelSfxPercent;
+        private CanvasGroup sfxSliderGroup;
 
         // Eye Care Controls
-        private Button toggleEyeCareBtn;
-        private TextMeshProUGUI toggleEyeCareTxt;
-        private Button btnInterval15;
-        private Button btnInterval20;
-        private Button btnInterval30;
-        private Image imgInterval15;
-        private Image imgInterval20;
-        private Image imgInterval30;
-        private Button toggleEyeSoundBtn;
-        private TextMeshProUGUI toggleEyeSoundTxt;
-        private Button toggleAutoPauseBtn;
-        private TextMeshProUGUI toggleAutoPauseTxt;
+        private WoodenPillToggle toggleEyeCare;
+        private StepperOption[] intervalOptions;
+        private WoodenPillToggle toggleEyeSound;
+        private WoodenPillToggle toggleAutoPause;
 
-        // Display Controls
+        // Display & Comfort Controls
         private Slider sliderBrightness;
-        private TextMeshProUGUI labelBrightnessPercent;
-        private Button btnUiScaleSmall;
-        private Button btnUiScaleMed;
-        private Button btnUiScaleLarge;
-        private Image imgUiScaleSmall;
-        private Image imgUiScaleMed;
-        private Image imgUiScaleLarge;
+        private ShadowedText labelBrightnessPercent;
+        private StepperOption[] uiScaleOptions;
+        private StepperOption[] textSizeOptions;
+        private WoodenPillToggle toggleReduceEffects;
 
-        private Button btnTextSmall;
-        private Button btnTextMed;
-        private Button btnTextLarge;
-        private Image imgTextSmall;
-        private Image imgTextMed;
-        private Image imgTextLarge;
+        // Reduced Flashing Control
+        private WoodenPillToggle toggleReduceFlashing;
 
-        private Button toggleReduceEffectsBtn;
-        private TextMeshProUGUI toggleReduceEffectsTxt;
+        private struct ShadowedText
+        {
+            public TextMeshProUGUI main;
+            public TextMeshProUGUI shadow;
 
-        // Reduced Flashing Controls
-        private Button toggleReduceFlashingBtn;
-        private TextMeshProUGUI toggleReduceFlashingTxt;
-        private Image imgReduceFlashingBanner;
+            public void SetText(string value)
+            {
+                if (main != null) main.text = value;
+                if (shadow != null) shadow.text = value;
+            }
 
-        // Visual Colors for Fantasy RPG Aesthetic
-        private readonly Color colCardBorder = new Color(0.35f, 0.55f, 0.85f, 0.95f); // Arcane blue crest
-        private readonly Color colCardBody = new Color(0.08f, 0.12f, 0.18f, 0.98f);   // Dark slate
-        private readonly Color colActiveTab = new Color(0.24f, 0.48f, 0.78f, 1f);
-        private readonly Color colInactiveTab = new Color(0.14f, 0.18f, 0.26f, 1f);
-        private readonly Color colToggleOn = new Color(0.18f, 0.65f, 0.35f, 1f);      // Emerald ON
-        private readonly Color colToggleOff = new Color(0.68f, 0.22f, 0.22f, 1f);     // Ruby OFF
-        private readonly Color colSegmentActive = new Color(0.22f, 0.52f, 0.82f, 1f);
-        private readonly Color colSegmentInactive = new Color(0.16f, 0.22f, 0.32f, 1f);
+            public void SetColor(Color color)
+            {
+                if (main != null) main.color = color;
+            }
+        }
+
+        private struct StepperOption
+        {
+            public Button button;
+            public Image background;
+            public ShadowedText label;
+        }
 
         private void Awake()
         {
@@ -120,8 +87,26 @@ namespace DigitDuelist
 
         private void OnEnable()
         {
-            SyncUIFromSettings();
-            SwitchTab(activeTab);
+            SyncUIFromSettings(immediate: true);
+            FitModalToViewport();
+            if (settingsScrollRect != null)
+            {
+                settingsScrollRect.verticalNormalizedPosition = 1f;
+            }
+        }
+
+        private void Update()
+        {
+            // Keep modal cleanly framed across screen resizes, aspect changes, or UI Scale changes
+            RectTransform rootRt = settingsRootPanel != null ? settingsRootPanel.GetComponent<RectTransform>() : null;
+            if (rootRt != null)
+            {
+                Vector2 currentSize = rootRt.rect.size;
+                if ((currentSize - lastViewportSize).sqrMagnitude > 1f)
+                {
+                    FitModalToViewport();
+                }
+            }
         }
 
         public static SettingsMenuUI EnsureInstance(GameObject panelGo)
@@ -135,498 +120,890 @@ namespace DigitDuelist
 
         private void BuildSettingsUI()
         {
-            // Dimmed atmospheric background scrim
+            // 1. Backdrop Dimmer: Semi-transparent dark teal-slate overlay (#0B1A1E at 75% alpha)
             Image scrim = settingsRootPanel.GetComponent<Image>() ?? settingsRootPanel.AddComponent<Image>();
-            scrim.color = new Color(0.04f, 0.06f, 0.10f, 0.92f);
+            scrim.sprite = null;
+            scrim.color = SettingsUIThemeBuilder.BackdropDimmer;
             scrim.raycastTarget = true;
 
-            // Remove or reuse old incomplete children
+            // Deactivate any legacy scene placeholder children (TitleText, SubtitleText, Btn_SettingsBack)
+            HideLegacyPlaceholders();
+
+            // Rebuild modal cleanly if previously instantiated
             Transform oldCard = settingsRootPanel.transform.Find("SettingsModalCard");
             if (oldCard != null) Destroy(oldCard.gameObject);
 
-            // 1. Central Modal Dialog Card
+            // 2. Outer Modal Frame: Vertical rounded-rectangle wooden board
             GameObject cardGo = CreateUIGameObject("SettingsModalCard", settingsRootPanel.transform);
             cardContainer = cardGo.GetComponent<RectTransform>();
             cardContainer.anchorMin = new Vector2(0.5f, 0.5f);
             cardContainer.anchorMax = new Vector2(0.5f, 0.5f);
             cardContainer.pivot = new Vector2(0.5f, 0.5f);
-            cardContainer.anchoredPosition = Vector2.zero;
-            cardContainer.sizeDelta = new Vector2(760f, 620f);
+            cardContainer.anchoredPosition = new Vector2(0f, -8f);
+            cardContainer.sizeDelta = new Vector2(BaseCardWidth, BaseCardHeight);
 
-            Image borderImg = cardGo.AddComponent<Image>();
-            borderImg.color = colCardBorder;
-            borderImg.raycastTarget = false;
+            // Soft drop shadow behind outer wooden board
+            GameObject boardShadowGo = CreateUIGameObject("BoardDropShadow", cardGo.transform);
+            RectTransform boardShadowRt = boardShadowGo.GetComponent<RectTransform>();
+            boardShadowRt.anchorMin = Vector2.zero;
+            boardShadowRt.anchorMax = Vector2.one;
+            boardShadowRt.offsetMin = new Vector2(-18f, -24f);
+            boardShadowRt.offsetMax = new Vector2(18f, 12f);
+            Image boardShadowImg = boardShadowGo.AddComponent<Image>();
+            boardShadowImg.sprite = SettingsUIThemeBuilder.SoftShadowSprite;
+            boardShadowImg.type = Image.Type.Sliced;
+            boardShadowImg.color = new Color(1f, 1f, 1f, 0.90f);
+            boardShadowImg.raycastTarget = false;
 
-            // Inner body plate
-            GameObject innerGo = CreateUIGameObject("CardInner", cardGo.transform);
-            RectTransform innerRt = innerGo.GetComponent<RectTransform>();
-            innerRt.anchorMin = Vector2.zero;
-            innerRt.anchorMax = Vector2.one;
-            innerRt.offsetMin = new Vector2(4f, 4f);
-            innerRt.offsetMax = new Vector2(-4f, -4f);
+            // Main wooden board body (#8C4A27 with #4A2311 stroke and #B86B3D inner highlight)
+            GameObject boardVisualGo = CreateUIGameObject("WoodenBoardFrame", cardGo.transform);
+            RectTransform boardVisualRt = boardVisualGo.GetComponent<RectTransform>();
+            StretchFull(boardVisualRt);
+            Image boardImg = boardVisualGo.AddComponent<Image>();
+            boardImg.sprite = SettingsUIThemeBuilder.OuterFrameSprite;
+            boardImg.type = Image.Type.Sliced;
+            boardImg.color = Color.white;
+            boardImg.raycastTarget = true;
 
-            Image innerImg = innerGo.AddComponent<Image>();
-            innerImg.color = colCardBody;
-            innerImg.raycastTarget = false;
+            // 3. Deep Espresso-Brown Recessed Interior (#261409)
+            GameObject interiorGo = CreateUIGameObject("RecessedInterior", boardVisualGo.transform);
+            RectTransform interiorRt = interiorGo.GetComponent<RectTransform>();
+            interiorRt.anchorMin = Vector2.zero;
+            interiorRt.anchorMax = Vector2.one;
+            interiorRt.offsetMin = new Vector2(18f, 18f);
+            interiorRt.offsetMax = new Vector2(-18f, -20f);
+            Image interiorImg = interiorGo.AddComponent<Image>();
+            interiorImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
+            interiorImg.type = Image.Type.Sliced;
+            interiorImg.color = Color.white;
+            interiorImg.raycastTarget = false;
 
-            // 2. Header Title Banner
-            GameObject bannerGo = CreateUIGameObject("HeaderBanner", innerGo.transform);
-            RectTransform bannerRt = bannerGo.GetComponent<RectTransform>();
-            bannerRt.anchorMin = new Vector2(0.5f, 1f);
-            bannerRt.anchorMax = new Vector2(0.5f, 1f);
-            bannerRt.pivot = new Vector2(0.5f, 1f);
-            bannerRt.anchoredPosition = new Vector2(0f, -14f);
-            bannerRt.sizeDelta = new Vector2(710f, 58f);
+            // Small metallic/wooden corner rivets (#C9A679) in all four inner corners of recessed panel
+            CreateRivet(interiorGo.transform, "TopLeftCornerRivet", new Vector2(0f, 1f), new Vector2(15f, -15f), 17f);
+            CreateRivet(interiorGo.transform, "TopRightCornerRivet", new Vector2(1f, 1f), new Vector2(-15f, -15f), 17f);
+            CreateRivet(interiorGo.transform, "BottomLeftCornerRivet", new Vector2(0f, 0f), new Vector2(15f, 15f), 17f);
+            CreateRivet(interiorGo.transform, "BottomRightCornerRivet", new Vector2(1f, 0f), new Vector2(-15f, 15f), 17f);
 
-            Image bannerImg = bannerGo.AddComponent<Image>();
-            bannerImg.color = new Color(0.18f, 0.28f, 0.44f, 1f);
-            bannerImg.raycastTarget = false;
+            // 4. Scrollable Vertical Stack of Wooden Plank Row Cards
+            BuildPlankScrollArea(interiorGo.transform);
 
-            GameObject titleTextGo = CreateUIGameObject("TitleLabel", bannerGo.transform);
-            RectTransform titleRt = titleTextGo.GetComponent<RectTransform>();
-            titleRt.anchorMin = Vector2.zero;
-            titleRt.anchorMax = Vector2.one;
-            titleRt.sizeDelta = Vector2.zero;
+            // 5. Recessed Mossy-Olive Felt Footer Strip & Wide Pill Wooden "Close" Button
+            BuildFeltFooter(interiorGo.transform);
 
-            TextMeshProUGUI titleTmp = titleTextGo.AddComponent<TextMeshProUGUI>();
-            titleTmp.text = "⚙️ GAME & COMFORT SETTINGS";
-            titleTmp.fontSize = 25;
-            titleTmp.fontStyle = FontStyles.Bold;
-            titleTmp.alignment = TextAlignmentOptions.Center;
-            titleTmp.color = Color.white;
-            titleTmp.raycastTarget = false;
+            // 6. Overlapping Top Header Plaque ("Settings") — built last so it sits crisply above the top frame border
+            BuildHeaderPlaque(cardGo.transform);
 
-            // 3. Navigation Tab Bar (4 tabs)
-            GameObject tabRowGo = CreateUIGameObject("TabNavigationRow", innerGo.transform);
-            RectTransform tabRowRt = tabRowGo.GetComponent<RectTransform>();
-            tabRowRt.anchorMin = new Vector2(0.5f, 1f);
-            tabRowRt.anchorMax = new Vector2(0.5f, 1f);
-            tabRowRt.pivot = new Vector2(0.5f, 1f);
-            tabRowRt.anchoredPosition = new Vector2(0f, -80f);
-            tabRowRt.sizeDelta = new Vector2(710f, 48f);
-
-            tabAudioBtn = CreateTabButton(tabRowRt, "Tab_Audio", "🎵 Audio", new Vector2(-267f, 0f), out tabAudioImg, () => SwitchTab(SettingsTab.Audio));
-            tabEyeCareBtn = CreateTabButton(tabRowRt, "Tab_EyeCare", "👁️ Eye Care", new Vector2(-89f, 0f), out tabEyeCareImg, () => SwitchTab(SettingsTab.EyeCare));
-            tabDisplayBtn = CreateTabButton(tabRowRt, "Tab_Display", "🖥️ Display", new Vector2(89f, 0f), out tabDisplayImg, () => SwitchTab(SettingsTab.Display));
-            tabFlashingBtn = CreateTabButton(tabRowRt, "Tab_Flashing", "🛡️ Flashing", new Vector2(267f, 0f), out tabFlashingImg, () => SwitchTab(SettingsTab.Flashing));
-
-            // 4. Central Content Viewport
-            GameObject contentGo = CreateUIGameObject("SettingsContent", innerGo.transform);
-            contentContainer = contentGo.GetComponent<RectTransform>();
-            contentContainer.anchorMin = new Vector2(0.5f, 0.5f);
-            contentContainer.anchorMax = new Vector2(0.5f, 0.5f);
-            contentContainer.pivot = new Vector2(0.5f, 0.5f);
-            contentContainer.anchoredPosition = new Vector2(0f, -22f);
-            contentContainer.sizeDelta = new Vector2(710f, 380f);
-
-            // Construct 4 section containers inside contentContainer
-            BuildAudioSection(contentContainer);
-            BuildEyeCareSection(contentContainer);
-            BuildDisplaySection(contentContainer);
-            BuildFlashingSection(contentContainer);
-
-            // 5. Permanent Footer: Reset to Defaults and Back buttons
-            GameObject footerGo = CreateUIGameObject("FooterBar", innerGo.transform);
-            RectTransform footerRt = footerGo.GetComponent<RectTransform>();
-            footerRt.anchorMin = new Vector2(0.5f, 0f);
-            footerRt.anchorMax = new Vector2(0.5f, 0f);
-            footerRt.pivot = new Vector2(0.5f, 0f);
-            footerRt.anchoredPosition = new Vector2(0f, 18f);
-            footerRt.sizeDelta = new Vector2(710f, 54f);
-
-            // Reset Button
-            GameObject resetBtnGo = CreateUIGameObject("Btn_ResetDefaults", footerRt);
-            RectTransform resetRt = resetBtnGo.GetComponent<RectTransform>();
-            resetRt.anchorMin = new Vector2(0f, 0.5f);
-            resetRt.anchorMax = new Vector2(0f, 0.5f);
-            resetRt.pivot = new Vector2(0f, 0.5f);
-            resetRt.anchoredPosition = new Vector2(10f, 0f);
-            resetRt.sizeDelta = new Vector2(270f, 48f);
-
-            Image resetImg = resetBtnGo.AddComponent<Image>();
-            resetImg.color = new Color(0.38f, 0.28f, 0.22f, 1f);
-            resetImg.raycastTarget = true;
-
-            Button resetBtn = resetBtnGo.AddComponent<Button>();
-            resetBtn.onClick.AddListener(OnResetDefaultsClicked);
-
-            CreateButtonLabel(resetBtnGo.transform, "🔄 RESET DEFAULTS", 18);
-
-            // Back Button
-            GameObject backBtnGo = CreateUIGameObject("Btn_SettingsBack", footerRt);
-            RectTransform backRt = backBtnGo.GetComponent<RectTransform>();
-            backRt.anchorMin = new Vector2(1f, 0.5f);
-            backRt.anchorMax = new Vector2(1f, 0.5f);
-            backRt.pivot = new Vector2(1f, 0.5f);
-            backRt.anchoredPosition = new Vector2(-10f, 0f);
-            backRt.sizeDelta = new Vector2(240f, 48f);
-
-            Image backImg = backBtnGo.AddComponent<Image>();
-            backImg.color = new Color(0.24f, 0.32f, 0.46f, 1f);
-            backImg.raycastTarget = true;
-
-            Button backBtn = backBtnGo.AddComponent<Button>();
-            backBtn.onClick.AddListener(OnBackClicked);
-
-            CreateButtonLabel(backBtnGo.transform, "⬅️ BACK", 20);
+            FitModalToViewport();
         }
 
-        private Button CreateTabButton(Transform parent, string name, string label, Vector2 pos, out Image img, UnityEngine.Events.UnityAction onClick)
+        private void HideLegacyPlaceholders()
         {
-            GameObject tabGo = CreateUIGameObject(name, parent);
-            RectTransform rt = tabGo.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = new Vector2(170f, 42f);
+            for (int i = 0; i < settingsRootPanel.transform.childCount; i++)
+            {
+                Transform child = settingsRootPanel.transform.GetChild(i);
+                if (child == null) continue;
+                if (child.name == "SettingsModalCard") continue;
 
-            img = tabGo.AddComponent<Image>();
-            img.color = colInactiveTab;
-            img.raycastTarget = true;
+                if (child.name == "TitleText" || child.name == "SubtitleText" || child.name == "Btn_SettingsBack")
+                {
+                    child.gameObject.SetActive(false);
+                }
+            }
+        }
 
-            Button btn = tabGo.AddComponent<Button>();
-            btn.onClick.AddListener(onClick);
+        private void BuildHeaderPlaque(Transform cardParent)
+        {
+            GameObject plaqueWrapper = CreateUIGameObject("HeaderPlaqueWrapper", cardParent);
+            RectTransform wrapperRt = plaqueWrapper.GetComponent<RectTransform>();
+            wrapperRt.anchorMin = new Vector2(0.5f, 1f);
+            wrapperRt.anchorMax = new Vector2(0.5f, 1f);
+            wrapperRt.pivot = new Vector2(0.5f, 0.5f);
+            wrapperRt.anchoredPosition = new Vector2(0f, 2f);
+            wrapperRt.sizeDelta = new Vector2(276f, 60f);
 
-            CreateButtonLabel(tabGo.transform, label, 18);
-            return btn;
+            // Subtle drop shadow under plaque
+            GameObject plaqueShadow = CreateUIGameObject("PlaqueShadow", plaqueWrapper.transform);
+            RectTransform shadowRt = plaqueShadow.GetComponent<RectTransform>();
+            shadowRt.anchorMin = Vector2.zero;
+            shadowRt.anchorMax = Vector2.one;
+            shadowRt.offsetMin = new Vector2(-10f, -12f);
+            shadowRt.offsetMax = new Vector2(10f, 4f);
+            Image shadowImg = plaqueShadow.AddComponent<Image>();
+            shadowImg.sprite = SettingsUIThemeBuilder.SoftShadowSprite;
+            shadowImg.type = Image.Type.Sliced;
+            shadowImg.color = new Color(1f, 1f, 1f, 0.85f);
+            shadowImg.raycastTarget = false;
+
+            // Plaque wooden plate (#6E351A fill, #A65B33 raised inner rim)
+            GameObject plaqueGo = CreateUIGameObject("HeaderPlaque", plaqueWrapper.transform);
+            RectTransform plaqueRt = plaqueGo.GetComponent<RectTransform>();
+            StretchFull(plaqueRt);
+            Image plaqueImg = plaqueGo.AddComponent<Image>();
+            plaqueImg.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
+            plaqueImg.type = Image.Type.Sliced;
+            plaqueImg.color = Color.white;
+            plaqueImg.raycastTarget = false;
+
+            // Bolted wooden nameplate bolts on left and right sides
+            CreateRivet(plaqueGo.transform, "LeftPlaqueBolt", new Vector2(0f, 0.5f), new Vector2(20f, 0f), 14f);
+            CreateRivet(plaqueGo.transform, "RightPlaqueBolt", new Vector2(1f, 0.5f), new Vector2(-20f, 0f), 14f);
+
+            // Clean plain white title text
+            ShadowedText title = CreateShadowedLabel(
+                plaqueGo.transform,
+                "SettingsTitle",
+                "Settings",
+                30f,
+                FontStyles.Bold,
+                Color.white,
+                TextAlignmentOptions.Center,
+                Vector2.zero
+            );
+            if (title.main != null) title.main.characterSpacing = 0f;
+            if (title.shadow != null) title.shadow.characterSpacing = 0f;
+        }
+
+        private static void CreateRivet(Transform parent, string name, Vector2 anchor, Vector2 anchoredPos, float size)
+        {
+            GameObject rivetGo = CreateUIGameObject(name, parent);
+            RectTransform rivetRt = rivetGo.GetComponent<RectTransform>();
+            rivetRt.anchorMin = anchor;
+            rivetRt.anchorMax = anchor;
+            rivetRt.pivot = new Vector2(0.5f, 0.5f);
+            rivetRt.anchoredPosition = anchoredPos;
+            rivetRt.sizeDelta = new Vector2(size, size);
+
+            Image rivetImg = rivetGo.AddComponent<Image>();
+            rivetImg.sprite = SettingsUIThemeBuilder.RivetSprite;
+            rivetImg.preserveAspect = true;
+            rivetImg.raycastTarget = false;
+        }
+
+        private void BuildPlankScrollArea(Transform interiorParent)
+        {
+            // Scroll Container occupying space between top header plaque and bottom felt footer
+            GameObject scrollGo = CreateUIGameObject("SettingsScrollView", interiorParent);
+            RectTransform scrollRt = scrollGo.GetComponent<RectTransform>();
+            scrollRt.anchorMin = Vector2.zero;
+            scrollRt.anchorMax = Vector2.one;
+            scrollRt.offsetMin = new Vector2(10f, 106f);
+            scrollRt.offsetMax = new Vector2(-10f, -34f);
+
+            settingsScrollRect = scrollGo.AddComponent<ScrollRect>();
+            settingsScrollRect.horizontal = false;
+            settingsScrollRect.vertical = true;
+            settingsScrollRect.movementType = ScrollRect.MovementType.Clamped;
+            settingsScrollRect.inertia = true;
+            settingsScrollRect.decelerationRate = 0.135f;
+            settingsScrollRect.scrollSensitivity = 36f;
+
+            // Viewport with RectMask2D for sharp clipping
+            GameObject viewportGo = CreateUIGameObject("Viewport", scrollGo.transform);
+            RectTransform viewportRt = viewportGo.GetComponent<RectTransform>();
+            viewportRt.anchorMin = Vector2.zero;
+            viewportRt.anchorMax = Vector2.one;
+            viewportRt.offsetMin = new Vector2(0f, 0f);
+            viewportRt.offsetMax = new Vector2(-12f, 0f);
+            viewportGo.AddComponent<RectMask2D>();
+            Image viewportHitImg = viewportGo.AddComponent<Image>();
+            viewportHitImg.color = new Color(0f, 0f, 0f, 0f);
+            viewportHitImg.raycastTarget = true;
+
+            // Content stack
+            GameObject contentGo = CreateUIGameObject("PlankListContent", viewportGo.transform);
+            RectTransform contentRt = contentGo.GetComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0f, 1f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = new Vector2(0f, 0f);
+
+            VerticalLayoutGroup vlg = contentGo.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 9f;
+            vlg.padding = new RectOffset(4, 6, 4, 10);
+            vlg.childAlignment = TextAnchor.UpperCenter;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            ContentSizeFitter csf = contentGo.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // Subtle wooden scrollbar along the right inner edge
+            GameObject scrollbarGo = CreateUIGameObject("WoodenScrollbar", scrollGo.transform);
+            RectTransform sbRt = scrollbarGo.GetComponent<RectTransform>();
+            sbRt.anchorMin = new Vector2(1f, 0f);
+            sbRt.anchorMax = new Vector2(1f, 1f);
+            sbRt.pivot = new Vector2(1f, 0.5f);
+            sbRt.anchoredPosition = new Vector2(-1f, 0f);
+            sbRt.sizeDelta = new Vector2(8f, -8f);
+
+            Image sbTrackImg = scrollbarGo.AddComponent<Image>();
+            sbTrackImg.color = new Color(0.08f, 0.04f, 0.02f, 0.55f);
+            sbTrackImg.raycastTarget = true;
+
+            GameObject slideAreaGo = CreateUIGameObject("SlidingArea", scrollbarGo.transform);
+            RectTransform slideRt = slideAreaGo.GetComponent<RectTransform>();
+            StretchFull(slideRt);
+
+            GameObject handleGo = CreateUIGameObject("Handle", slideAreaGo.transform);
+            RectTransform handleRt = handleGo.GetComponent<RectTransform>();
+            StretchFull(handleRt);
+            Image handleImg = handleGo.AddComponent<Image>();
+            handleImg.sprite = SettingsUIThemeBuilder.ScrollThumbSprite;
+            handleImg.type = Image.Type.Sliced;
+            handleImg.color = Color.white;
+            handleImg.raycastTarget = true;
+
+            Scrollbar scrollbar = scrollbarGo.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handleRt;
+            scrollbar.targetGraphic = handleImg;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+
+            settingsScrollRect.viewport = viewportRt;
+            settingsScrollRect.content = contentRt;
+            settingsScrollRect.verticalScrollbar = scrollbar;
+            settingsScrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+
+            // Populate all existing settings as tactile stacked wooden plank cards
+            BuildAllSettingPlanks(contentGo.transform);
+        }
+
+        private void BuildAllSettingPlanks(Transform listParent)
+        {
+            // 1. Background Music (Toggle + Volume Slider)
+            BuildToggleAndSliderPlank(
+                listParent,
+                "Plank_Music",
+                SettingsUIThemeBuilder.SettingIconType.MusicNote,
+                "Background Music",
+                "Toggle_Music",
+                "Slider_Music",
+                OnToggleMusicClicked,
+                OnMusicSliderChanged,
+                out toggleMusic,
+                out sliderMusic,
+                out labelMusicPercent,
+                out musicSliderGroup
+            );
+
+            // 2. Sound Effects (Toggle + Volume Slider)
+            BuildToggleAndSliderPlank(
+                listParent,
+                "Plank_SFX",
+                SettingsUIThemeBuilder.SettingIconType.Speaker,
+                "Sound Effects",
+                "Toggle_SFX",
+                "Slider_SFX",
+                OnToggleSfxClicked,
+                OnSfxSliderChanged,
+                out toggleSfx,
+                out sliderSfx,
+                out labelSfxPercent,
+                out sfxSliderGroup
+            );
+
+            // 3. Eye Care Reminder (20-20-20 Rule)
+            toggleEyeCare = BuildTogglePlank(
+                listParent,
+                "Plank_EyeCare",
+                SettingsUIThemeBuilder.SettingIconType.Eye,
+                "Eye Care Reminder",
+                "Toggle_EyeCare",
+                OnToggleEyeCareClicked
+            );
+
+            // 4. Reminder Interval (15m / 20m / 30m)
+            intervalOptions = BuildStepperPlank(
+                listParent,
+                "Plank_EyeInterval",
+                SettingsUIThemeBuilder.SettingIconType.Clock,
+                "Break Interval",
+                new[] { "15m", "20m", "30m" },
+                new UnityEngine.Events.UnityAction[]
+                {
+                    () => OnSelectInterval(15),
+                    () => OnSelectInterval(20),
+                    () => OnSelectInterval(30)
+                }
+            );
+
+            // 5. Reminder Sound (Gentle Chime)
+            toggleEyeSound = BuildTogglePlank(
+                listParent,
+                "Plank_EyeSound",
+                SettingsUIThemeBuilder.SettingIconType.Bell,
+                "Reminder Chime",
+                "Toggle_EyeSound",
+                OnToggleEyeSoundClicked
+            );
+
+            // 6. Auto-Pause Duel on Break
+            toggleAutoPause = BuildTogglePlank(
+                listParent,
+                "Plank_AutoPause",
+                SettingsUIThemeBuilder.SettingIconType.Pause,
+                "Auto-Pause Duel",
+                "Toggle_AutoPause",
+                OnToggleAutoPauseClicked
+            );
+
+            // 7. Reduced Flashing Effects
+            toggleReduceFlashing = BuildTogglePlank(
+                listParent,
+                "Plank_ReduceFlashing",
+                SettingsUIThemeBuilder.SettingIconType.Shield,
+                "Reduce Flashing",
+                "Toggle_ReduceFlashing",
+                OnToggleReduceFlashingClicked
+            );
+
+            // 8. Calm Screen Effects
+            toggleReduceEffects = BuildTogglePlank(
+                listParent,
+                "Plank_CalmEffects",
+                SettingsUIThemeBuilder.SettingIconType.Sparkle,
+                "Calm Transitions",
+                "Toggle_ScreenEffects",
+                OnToggleReduceEffectsClicked
+            );
+
+            // 9. Display Brightness Slider (50% - 100%)
+            BuildSliderOnlyPlank(
+                listParent,
+                "Plank_Brightness",
+                SettingsUIThemeBuilder.SettingIconType.Sun,
+                "Brightness",
+                "Slider_Brightness",
+                0.5f,
+                1.0f,
+                OnBrightnessSliderChanged,
+                out sliderBrightness,
+                out labelBrightnessPercent
+            );
+
+            // 10. UI Scale (Small / Med / Large)
+            uiScaleOptions = BuildStepperPlank(
+                listParent,
+                "Plank_UiScale",
+                SettingsUIThemeBuilder.SettingIconType.Resize,
+                "UI Scale",
+                new[] { "S", "M", "L" },
+                new UnityEngine.Events.UnityAction[]
+                {
+                    () => OnSelectUiScale(0),
+                    () => OnSelectUiScale(1),
+                    () => OnSelectUiScale(2)
+                }
+            );
+
+            // 11. Quiz Text Size (Small / Med / Large)
+            textSizeOptions = BuildStepperPlank(
+                listParent,
+                "Plank_TextSize",
+                SettingsUIThemeBuilder.SettingIconType.Book,
+                "Quiz Text Size",
+                new[] { "S", "M", "L" },
+                new UnityEngine.Events.UnityAction[]
+                {
+                    () => OnSelectTextSize(0),
+                    () => OnSelectTextSize(1),
+                    () => OnSelectTextSize(2)
+                }
+            );
+
+            // 12. Preview 20-Sec Eye Rest Screen
+            BuildActionPlank(
+                listParent,
+                "Plank_PreviewEyeBreak",
+                SettingsUIThemeBuilder.SettingIconType.Eye,
+                "Eye Break Screen",
+                "Btn_TestEyeBreak",
+                "Preview",
+                OnTestBreakScreenClicked
+            );
+
+            // 13. Reset Defaults
+            BuildActionPlank(
+                listParent,
+                "Plank_ResetDefaults",
+                SettingsUIThemeBuilder.SettingIconType.Refresh,
+                "Reset to Defaults",
+                "Btn_ResetDefaults",
+                "Reset",
+                OnResetDefaultsClicked
+            );
+        }
+
+        private void BuildFeltFooter(Transform interiorParent)
+        {
+            // Recessed mossy-olive felt strip (#4D5928 with #333C18 inner border)
+            GameObject feltGo = CreateUIGameObject("FeltFooterStrip", interiorParent);
+            RectTransform feltRt = feltGo.GetComponent<RectTransform>();
+            feltRt.anchorMin = new Vector2(0f, 0f);
+            feltRt.anchorMax = new Vector2(1f, 0f);
+            feltRt.pivot = new Vector2(0.5f, 0f);
+            feltRt.offsetMin = new Vector2(10f, 10f);
+            feltRt.offsetMax = new Vector2(-10f, 98f);
+
+            Image feltImg = feltGo.AddComponent<Image>();
+            feltImg.sprite = SettingsUIThemeBuilder.FeltFooterSprite;
+            feltImg.type = Image.Type.Sliced;
+            feltImg.color = Color.white;
+            feltImg.raycastTarget = false;
+
+            // Centered wide pill-shaped raised wooden "Close" button
+            GameObject closeWrapper = CreateUIGameObject("CloseButtonWrapper", feltGo.transform);
+            RectTransform wrapRt = closeWrapper.GetComponent<RectTransform>();
+            wrapRt.anchorMin = new Vector2(0.5f, 0.5f);
+            wrapRt.anchorMax = new Vector2(0.5f, 0.5f);
+            wrapRt.pivot = new Vector2(0.5f, 0.5f);
+            wrapRt.anchoredPosition = Vector2.zero;
+            wrapRt.sizeDelta = new Vector2(276f, 54f);
+
+            // Drop shadow under Close pill button
+            GameObject btnShadowGo = CreateUIGameObject("CloseShadow", closeWrapper.transform);
+            RectTransform btnShadowRt = btnShadowGo.GetComponent<RectTransform>();
+            btnShadowRt.anchorMin = Vector2.zero;
+            btnShadowRt.anchorMax = Vector2.one;
+            btnShadowRt.offsetMin = new Vector2(-8f, -10f);
+            btnShadowRt.offsetMax = new Vector2(8f, 3f);
+            Image btnShadowImg = btnShadowGo.AddComponent<Image>();
+            btnShadowImg.sprite = SettingsUIThemeBuilder.SoftShadowSprite;
+            btnShadowImg.type = Image.Type.Sliced;
+            btnShadowImg.color = new Color(1f, 1f, 1f, 0.80f);
+            btnShadowImg.raycastTarget = false;
+
+            GameObject closeBtnGo = CreateUIGameObject("Btn_SettingsClose", closeWrapper.transform);
+            RectTransform closeRt = closeBtnGo.GetComponent<RectTransform>();
+            StretchFull(closeRt);
+
+            Image closeImg = closeBtnGo.AddComponent<Image>();
+            closeImg.sprite = SettingsUIThemeBuilder.PillWoodButtonSprite;
+            closeImg.type = Image.Type.Sliced;
+            closeImg.color = Color.white;
+            closeImg.raycastTarget = true;
+
+            Button closeBtn = closeBtnGo.AddComponent<Button>();
+            ConfigureButtonTint(closeBtn, closeImg);
+            closeBtn.onClick.AddListener(OnBackClicked);
+            closeBtnGo.AddComponent<TactileButtonFeedback>();
+
+            ShadowedText closeText = CreateShadowedLabel(
+                closeBtnGo.transform,
+                "CloseLabel",
+                "Close",
+                24f,
+                FontStyles.Bold,
+                Color.white,
+                TextAlignmentOptions.Center,
+                Vector2.zero
+            );
+            if (closeText.main != null) closeText.main.characterSpacing = 0f;
+            if (closeText.shadow != null) closeText.shadow.characterSpacing = 0f;
         }
 
         #endregion
 
-        #region Section 1: Audio Settings UI
+        #region Wooden Plank Card Builders
 
-        private void BuildAudioSection(Transform parent)
+        private GameObject CreatePlankBase(Transform parent, string name, float height)
         {
-            panelAudio = CreateSectionPanel(parent, "Section_Audio");
+            GameObject plankGo = CreateUIGameObject(name, parent);
+            RectTransform rt = plankGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(0f, height);
 
-            // Info Header
-            CreateSectionHeader(panelAudio.transform, "🎵 BACKGROUND MUSIC & SOUND EFFECTS", "Adjust volume levels or toggle audio categories for peaceful play.");
+            LayoutElement le = plankGo.AddComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.minHeight = height;
 
-            // Music Controls Card
-            GameObject musicCard = CreateSubTray(panelAudio.transform, "MusicTray", new Vector2(0f, 35f), new Vector2(670f, 110f));
-            CreateLabel(musicCard.transform, "Background Music:", new Vector2(-200f, 22f), 20, FontStyles.Bold, Color.white);
-
-            toggleMusicBtn = CreateTogglePill(musicCard.transform, "Toggle_Music", new Vector2(210f, 22f), out toggleMusicTxt, OnToggleMusicClicked);
-            sliderMusic = CreateSlider(musicCard.transform, "Slider_Music", new Vector2(-40f, -22f), new Vector2(400f, 24f), OnMusicSliderChanged);
-            labelMusicPercent = CreateLabel(musicCard.transform, "70%", new Vector2(210f, -22f), 20, FontStyles.Bold, new Color(0.4f, 0.85f, 1f));
-
-            // SFX Controls Card
-            GameObject sfxCard = CreateSubTray(panelAudio.transform, "SfxTray", new Vector2(0f, -95f), new Vector2(670f, 110f));
-            CreateLabel(sfxCard.transform, "Sound Effects (SFX):", new Vector2(-200f, 22f), 20, FontStyles.Bold, Color.white);
-
-            toggleSfxBtn = CreateTogglePill(sfxCard.transform, "Toggle_SFX", new Vector2(210f, 22f), out toggleSfxTxt, OnToggleSfxClicked);
-            sliderSfx = CreateSlider(sfxCard.transform, "Slider_SFX", new Vector2(-40f, -22f), new Vector2(400f, 24f), OnSfxSliderChanged);
-            labelSfxPercent = CreateLabel(sfxCard.transform, "80%", new Vector2(210f, -22f), 20, FontStyles.Bold, new Color(0.4f, 0.85f, 1f));
-        }
-
-        #endregion
-
-        #region Section 2: Eye Care Reminder UI
-
-        private void BuildEyeCareSection(Transform parent)
-        {
-            panelEyeCare = CreateSectionPanel(parent, "Section_EyeCare");
-
-            CreateSectionHeader(panelEyeCare.transform, "👁️ EYE CARE REMINDER (20-20-20 RULE)", "Protects young eyes: every 20 minutes, look 20 feet away for 20 seconds.");
-
-            GameObject eyeCard = CreateSubTray(panelEyeCare.transform, "EyeCareTray", new Vector2(0f, -30f), new Vector2(670f, 255f));
-
-            // Eye Reminder Master Toggle
-            CreateLabel(eyeCard.transform, "Eye Rest Reminder:", new Vector2(-180f, 85f), 19, FontStyles.Bold, Color.white);
-            toggleEyeCareBtn = CreateTogglePill(eyeCard.transform, "Toggle_EyeCare", new Vector2(200f, 85f), out toggleEyeCareTxt, OnToggleEyeCareClicked);
-
-            // Interval Selector: [15 min] [20 min (Default)] [30 min]
-            CreateLabel(eyeCard.transform, "Reminder Interval:", new Vector2(-180f, 32f), 19, FontStyles.Bold, Color.white);
-            btnInterval15 = CreateSegmentButton(eyeCard.transform, "Btn_Interval15", "15 Min", new Vector2(40f, 32f), new Vector2(85f, 36f), out imgInterval15, () => OnSelectInterval(15));
-            btnInterval20 = CreateSegmentButton(eyeCard.transform, "Btn_Interval20", "20 Min", new Vector2(135f, 32f), new Vector2(85f, 36f), out imgInterval20, () => OnSelectInterval(20));
-            btnInterval30 = CreateSegmentButton(eyeCard.transform, "Btn_Interval30", "30 Min", new Vector2(230f, 32f), new Vector2(85f, 36f), out imgInterval30, () => OnSelectInterval(30));
-
-            // Reminder Sound Toggle
-            CreateLabel(eyeCard.transform, "Gentle Chime Sound:", new Vector2(-180f, -20f), 19, FontStyles.Bold, Color.white);
-            toggleEyeSoundBtn = CreateTogglePill(eyeCard.transform, "Toggle_EyeSound", new Vector2(200f, -20f), out toggleEyeSoundTxt, OnToggleEyeSoundClicked);
-
-            // Auto-Pause Game Toggle
-            CreateLabel(eyeCard.transform, "Auto-Pause Duel on Break:", new Vector2(-180f, -70f), 19, FontStyles.Bold, Color.white);
-            toggleAutoPauseBtn = CreateTogglePill(eyeCard.transform, "Toggle_AutoPause", new Vector2(200f, -70f), out toggleAutoPauseTxt, OnToggleAutoPauseClicked);
-
-            // Quick Test Button
-            GameObject testBtnGo = CreateUIGameObject("Btn_TestEyeBreak", panelEyeCare.transform);
-            RectTransform testRt = testBtnGo.GetComponent<RectTransform>();
-            testRt.anchoredPosition = new Vector2(0f, 138f);
-            testRt.sizeDelta = new Vector2(360f, 40f);
-
-            Image testImg = testBtnGo.AddComponent<Image>();
-            testImg.color = new Color(0.18f, 0.45f, 0.35f, 1f);
-            testImg.raycastTarget = true;
-
-            Button testBtn = testBtnGo.AddComponent<Button>();
-            testBtn.onClick.AddListener(OnTestBreakScreenClicked);
-
-            CreateButtonLabel(testBtnGo.transform, "👁️ PREVIEW 20-SEC REST SCREEN", 16);
-        }
-
-        #endregion
-
-        #region Section 3: Display & Visual Comfort UI
-
-        private void BuildDisplaySection(Transform parent)
-        {
-            panelDisplay = CreateSectionPanel(parent, "Section_Display");
-
-            CreateSectionHeader(panelDisplay.transform, "🖥️ DISPLAY & VISUAL COMFORT", "Calm visual presentation tailored for comfortable, strain-free viewing.");
-
-            GameObject dispCard = CreateSubTray(panelDisplay.transform, "DisplayTray", new Vector2(0f, -20f), new Vector2(670f, 275f));
-
-            // Brightness Slider (50% to 100%)
-            CreateLabel(dispCard.transform, "Display Brightness:", new Vector2(-200f, 95f), 19, FontStyles.Bold, Color.white);
-            sliderBrightness = CreateSlider(dispCard.transform, "Slider_Brightness", new Vector2(-40f, 58f), new Vector2(400f, 24f), OnBrightnessSliderChanged, 0.5f, 1.0f);
-            labelBrightnessPercent = CreateLabel(dispCard.transform, "100%", new Vector2(210f, 58f), 20, FontStyles.Bold, new Color(0.4f, 0.85f, 1f));
-
-            // UI Scale: [Small (85%)] [Medium (100%)] [Large (115%)]
-            CreateLabel(dispCard.transform, "UI Interface Scale:", new Vector2(-190f, 10f), 19, FontStyles.Bold, Color.white);
-            btnUiScaleSmall = CreateSegmentButton(dispCard.transform, "Btn_UiSmall", "Small (85%)", new Vector2(20f, 10f), new Vector2(110f, 36f), out imgUiScaleSmall, () => OnSelectUiScale(0));
-            btnUiScaleMed = CreateSegmentButton(dispCard.transform, "Btn_UiMed", "Medium (100%)", new Vector2(140f, 10f), new Vector2(120f, 36f), out imgUiScaleMed, () => OnSelectUiScale(1));
-            btnUiScaleLarge = CreateSegmentButton(dispCard.transform, "Btn_UiLarge", "Large (115%)", new Vector2(270f, 10f), new Vector2(115f, 36f), out imgUiScaleLarge, () => OnSelectUiScale(2));
-
-            // Text Size: [Small] [Medium] [Large]
-            CreateLabel(dispCard.transform, "Quiz Text Size:", new Vector2(-190f, -42f), 19, FontStyles.Bold, Color.white);
-            btnTextSmall = CreateSegmentButton(dispCard.transform, "Btn_TxtSmall", "Small", new Vector2(30f, -42f), new Vector2(90f, 36f), out imgTextSmall, () => OnSelectTextSize(0));
-            btnTextMed = CreateSegmentButton(dispCard.transform, "Btn_TxtMed", "Medium", new Vector2(140f, -42f), new Vector2(100f, 36f), out imgTextMed, () => OnSelectTextSize(1));
-            btnTextLarge = CreateSegmentButton(dispCard.transform, "Btn_TxtLarge", "Large", new Vector2(255f, -42f), new Vector2(90f, 36f), out imgTextLarge, () => OnSelectTextSize(2));
-
-            // Reduce Screen Effects Toggle
-            CreateLabel(dispCard.transform, "Calm Screen Transitions:", new Vector2(-190f, -95f), 19, FontStyles.Bold, Color.white);
-            toggleReduceEffectsBtn = CreateTogglePill(dispCard.transform, "Toggle_ScreenEffects", new Vector2(200f, -95f), out toggleReduceEffectsTxt, OnToggleReduceEffectsClicked);
-        }
-
-        #endregion
-
-        #region Section 4: Reduced Flashing Effects UI
-
-        private void BuildFlashingSection(Transform parent)
-        {
-            panelFlashing = CreateSectionPanel(parent, "Section_Flashing");
-
-            CreateSectionHeader(panelFlashing.transform, "🛡️ REDUCED FLASHING EFFECTS", "Photosensitivity protection: replaces rapid flashes and strobes with soft, calm cues.");
-
-            GameObject flashCard = CreateSubTray(panelFlashing.transform, "FlashingTray", new Vector2(0f, -10f), new Vector2(670f, 260f));
-
-            // Large Hero Banner Card for the setting
-            GameObject heroBanner = CreateUIGameObject("HeroFlashingPlate", flashCard.transform);
-            RectTransform heroRt = heroBanner.GetComponent<RectTransform>();
-            heroRt.anchoredPosition = new Vector2(0f, 50f);
-            heroRt.sizeDelta = new Vector2(630f, 90f);
-
-            imgReduceFlashingBanner = heroBanner.AddComponent<Image>();
-            imgReduceFlashingBanner.color = new Color(0.12f, 0.28f, 0.22f, 0.95f); // Calm forest tone
-            imgReduceFlashingBanner.raycastTarget = false;
-
-            CreateLabel(heroBanner.transform, "🛡️ Reduce Flashing Effects", new Vector2(-120f, 15f), 22, FontStyles.Bold, Color.white);
-            CreateLabel(heroBanner.transform, "Softens combat hit flashes, disables camera shake strobes, and calms transitions.", new Vector2(-30f, -18f), 15, FontStyles.Italic, new Color(0.8f, 0.95f, 0.88f));
-
-            toggleReduceFlashingBtn = CreateTogglePill(heroBanner.transform, "Toggle_ReduceFlashing", new Vector2(230f, 0f), out toggleReduceFlashingTxt, OnToggleReduceFlashingClicked);
-
-            // Educational explanation of child-friendly protection
-            GameObject descGo = CreateUIGameObject("FlashingExplanation", flashCard.transform);
-            RectTransform descRt = descGo.GetComponent<RectTransform>();
-            descRt.anchoredPosition = new Vector2(0f, -48f);
-            descRt.sizeDelta = new Vector2(620f, 85f);
-
-            TextMeshProUGUI descTmp = descGo.AddComponent<TextMeshProUGUI>();
-            descTmp.text = "<b>Why this matters:</b> Rapid screen flashing and high-contrast strobing can cause visual fatigue or discomfort for children. Keeping this <b>ON</b> provides pleasant, clear combat feedback without harsh flashes.";
-            descTmp.fontSize = 16;
-            descTmp.alignment = TextAlignmentOptions.Center;
-            descTmp.color = new Color(0.85f, 0.92f, 0.98f, 0.90f);
-            descTmp.raycastTarget = false;
-        }
-
-        #endregion
-
-        #region Helper Creators
-
-        private static GameObject CreateUIGameObject(string name, Transform parent = null)
-        {
-            GameObject go = new GameObject(name, typeof(RectTransform));
-            if (parent != null) go.transform.SetParent(parent, false);
-            return go;
-        }
-
-        private GameObject CreateSectionPanel(Transform parent, string name)
-        {
-            GameObject panel = CreateUIGameObject(name, parent);
-            RectTransform rt = panel.GetComponent<RectTransform>();
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.sizeDelta = Vector2.zero;
-            return panel;
-        }
-
-        private void CreateSectionHeader(Transform parent, string title, string subtitle)
-        {
-            GameObject headerGo = CreateUIGameObject("SectionHeader", parent);
-            RectTransform rt = headerGo.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 1f);
-            rt.anchorMax = new Vector2(0.5f, 1f);
-            rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, 0f);
-            rt.sizeDelta = new Vector2(680f, 50f);
-
-            TextMeshProUGUI tmp = headerGo.AddComponent<TextMeshProUGUI>();
-            tmp.text = $"<color=#80D8FF><b>{title}</b></color>\n<size=15><color=#CFD8DC>{subtitle}</color></size>";
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.raycastTarget = false;
-        }
-
-        private GameObject CreateSubTray(Transform parent, string name, Vector2 pos, Vector2 size)
-        {
-            GameObject tray = CreateUIGameObject(name, parent);
-            RectTransform rt = tray.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            Image img = tray.AddComponent<Image>();
-            img.color = new Color(0.05f, 0.08f, 0.12f, 0.92f);
+            Image img = plankGo.AddComponent<Image>();
+            img.sprite = SettingsUIThemeBuilder.PlankCardSprite;
+            img.type = Image.Type.Sliced;
+            img.color = Color.white;
             img.raycastTarget = false;
 
-            return tray;
+            return plankGo;
         }
 
-        private TextMeshProUGUI CreateLabel(Transform parent, string text, Vector2 pos, float size, FontStyles style, Color color)
+        private void AddPlankIconAndLabel(Transform plank, SettingsUIThemeBuilder.SettingIconType iconType, string labelText, float yOffset, float rightMargin = 114f)
         {
-            GameObject go = CreateUIGameObject("Label", parent);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = new Vector2(400f, 35f);
+            // Left engraved golden-tan icon (#D9A76A with #4A2311 shadow baked in)
+            GameObject iconGo = CreateUIGameObject("Icon", plank);
+            RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+            iconRt.anchorMin = new Vector2(0f, 0.5f);
+            iconRt.anchorMax = new Vector2(0f, 0.5f);
+            iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.anchoredPosition = new Vector2(34f, yOffset);
+            iconRt.sizeDelta = new Vector2(34f, 34f);
 
-            TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.fontSize = size;
-            tmp.fontStyle = style;
-            tmp.color = color;
-            tmp.alignment = TextAlignmentOptions.Left;
-            tmp.raycastTarget = false;
-            return tmp;
+            Image iconImg = iconGo.AddComponent<Image>();
+            iconImg.sprite = SettingsUIThemeBuilder.GetIconSprite(iconType);
+            iconImg.preserveAspect = true;
+            iconImg.raycastTarget = false;
+
+            // Center-Left warm cream label (#F2DEC0 with dark brown shadow)
+            GameObject labelHolder = CreateUIGameObject("LabelHolder", plank);
+            RectTransform lblRt = labelHolder.GetComponent<RectTransform>();
+            lblRt.anchorMin = new Vector2(0f, 0.5f);
+            lblRt.anchorMax = new Vector2(1f, 0.5f);
+            lblRt.pivot = new Vector2(0f, 0.5f);
+            lblRt.offsetMin = new Vector2(62f, yOffset - 18f);
+            lblRt.offsetMax = new Vector2(-rightMargin, yOffset + 18f);
+
+            CreateShadowedLabel(
+                labelHolder.transform,
+                "Label",
+                labelText,
+                21f,
+                FontStyles.Bold,
+                SettingsUIThemeBuilder.HighContrastIvory,
+                TextAlignmentOptions.Left,
+                new Vector2(0f, -2.0f)
+            );
         }
 
-        private void CreateButtonLabel(Transform parent, string text, float size)
+        private WoodenPillToggle BuildTogglePlank(
+            Transform parent,
+            string plankName,
+            SettingsUIThemeBuilder.SettingIconType iconType,
+            string labelText,
+            string toggleName,
+            UnityEngine.Events.UnityAction onClick)
         {
-            GameObject go = CreateUIGameObject("Label", parent);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.sizeDelta = Vector2.zero;
-
-            TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.fontSize = size;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.color = Color.white;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.raycastTarget = false;
+            GameObject plank = CreatePlankBase(parent, plankName, 62f);
+            AddPlankIconAndLabel(plank.transform, iconType, labelText, 0f);
+            return CreateWoodenPillToggle(plank.transform, toggleName, new Vector2(-16f, 0f), onClick);
         }
 
-        private Button CreateTogglePill(Transform parent, string name, Vector2 pos, out TextMeshProUGUI labelTxt, UnityEngine.Events.UnityAction onClick)
+        private void BuildToggleAndSliderPlank(
+            Transform parent,
+            string plankName,
+            SettingsUIThemeBuilder.SettingIconType iconType,
+            string labelText,
+            string toggleName,
+            string sliderName,
+            UnityEngine.Events.UnityAction onToggleClick,
+            UnityEngine.Events.UnityAction<float> onSliderChanged,
+            out WoodenPillToggle toggleCtrl,
+            out Slider sliderCtrl,
+            out ShadowedText percentText,
+            out CanvasGroup sliderCanvasGroup)
+        {
+            GameObject plank = CreatePlankBase(parent, plankName, 94f);
+            AddPlankIconAndLabel(plank.transform, iconType, labelText, 17f);
+            toggleCtrl = CreateWoodenPillToggle(plank.transform, toggleName, new Vector2(-16f, 17f), onToggleClick);
+
+            // Bottom row: wooden slider + percentage readout
+            GameObject sliderRow = CreateUIGameObject("SliderRow", plank.transform);
+            RectTransform rowRt = sliderRow.GetComponent<RectTransform>();
+            rowRt.anchorMin = new Vector2(0f, 0f);
+            rowRt.anchorMax = new Vector2(1f, 0f);
+            rowRt.pivot = new Vector2(0.5f, 0f);
+            rowRt.offsetMin = new Vector2(22f, 10f);
+            rowRt.offsetMax = new Vector2(-18f, 38f);
+            sliderCanvasGroup = sliderRow.AddComponent<CanvasGroup>();
+
+            sliderCtrl = CreateWoodenSlider(sliderRow.transform, sliderName, 0f, 1f, onSliderChanged);
+
+            GameObject pctHolder = CreateUIGameObject("PercentHolder", sliderRow.transform);
+            RectTransform pctRt = pctHolder.GetComponent<RectTransform>();
+            pctRt.anchorMin = new Vector2(1f, 0f);
+            pctRt.anchorMax = new Vector2(1f, 1f);
+            pctRt.pivot = new Vector2(1f, 0.5f);
+            pctRt.anchoredPosition = Vector2.zero;
+            pctRt.sizeDelta = new Vector2(56f, 0f);
+
+            percentText = CreateShadowedLabel(
+                pctHolder.transform,
+                "Percent",
+                "70%",
+                19f,
+                FontStyles.Bold,
+                Color.white,
+                TextAlignmentOptions.Right,
+                new Vector2(0f, -1.8f)
+            );
+        }
+
+        private void BuildSliderOnlyPlank(
+            Transform parent,
+            string plankName,
+            SettingsUIThemeBuilder.SettingIconType iconType,
+            string labelText,
+            string sliderName,
+            float minVal,
+            float maxVal,
+            UnityEngine.Events.UnityAction<float> onSliderChanged,
+            out Slider sliderCtrl,
+            out ShadowedText percentText)
+        {
+            GameObject plank = CreatePlankBase(parent, plankName, 84f);
+            AddPlankIconAndLabel(plank.transform, iconType, labelText, 15f);
+
+            // Right-aligned % readout on top row
+            GameObject pctHolder = CreateUIGameObject("PercentHolder", plank.transform);
+            RectTransform pctRt = pctHolder.GetComponent<RectTransform>();
+            pctRt.anchorMin = new Vector2(1f, 0.5f);
+            pctRt.anchorMax = new Vector2(1f, 0.5f);
+            pctRt.pivot = new Vector2(1f, 0.5f);
+            pctRt.anchoredPosition = new Vector2(-20f, 15f);
+            pctRt.sizeDelta = new Vector2(68f, 30f);
+
+            percentText = CreateShadowedLabel(
+                pctHolder.transform,
+                "Percent",
+                "100%",
+                19f,
+                FontStyles.Bold,
+                Color.white,
+                TextAlignmentOptions.Right,
+                new Vector2(0f, -1.8f)
+            );
+
+            // Full-width recessed wooden slider along lower half
+            GameObject sliderRow = CreateUIGameObject("SliderRow", plank.transform);
+            RectTransform rowRt = sliderRow.GetComponent<RectTransform>();
+            rowRt.anchorMin = new Vector2(0f, 0f);
+            rowRt.anchorMax = new Vector2(1f, 0f);
+            rowRt.pivot = new Vector2(0.5f, 0f);
+            rowRt.offsetMin = new Vector2(22f, 10f);
+            rowRt.offsetMax = new Vector2(-20f, 36f);
+
+            sliderCtrl = CreateWoodenSlider(sliderRow.transform, sliderName, minVal, maxVal, onSliderChanged, rightPadding: 0f);
+        }
+
+        private StepperOption[] BuildStepperPlank(
+            Transform parent,
+            string plankName,
+            SettingsUIThemeBuilder.SettingIconType iconType,
+            string labelText,
+            string[] optionLabels,
+            UnityEngine.Events.UnityAction[] optionActions)
+        {
+            GameObject plank = CreatePlankBase(parent, plankName, 62f);
+            AddPlankIconAndLabel(plank.transform, iconType, labelText, 0f, 200f);
+
+            // Recessed dark wooden stepper trough on the right
+            GameObject troughGo = CreateUIGameObject("StepperTrough", plank.transform);
+            RectTransform troughRt = troughGo.GetComponent<RectTransform>();
+            troughRt.anchorMin = new Vector2(1f, 0.5f);
+            troughRt.anchorMax = new Vector2(1f, 0.5f);
+            troughRt.pivot = new Vector2(1f, 0.5f);
+            troughRt.anchoredPosition = new Vector2(-14f, 0f);
+            troughRt.sizeDelta = new Vector2(178f, 38f);
+
+            Image troughImg = troughGo.AddComponent<Image>();
+            troughImg.sprite = SettingsUIThemeBuilder.StepperTroughSprite;
+            troughImg.type = Image.Type.Sliced;
+            troughImg.color = Color.white;
+            troughImg.raycastTarget = false;
+
+            HorizontalLayoutGroup hlg = troughGo.AddComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(4, 4, 4, 4);
+            hlg.spacing = 4f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+
+            StepperOption[] options = new StepperOption[optionLabels.Length];
+            for (int i = 0; i < optionLabels.Length; i++)
+            {
+                GameObject optGo = CreateUIGameObject($"Opt_{optionLabels[i]}", troughGo.transform);
+                Image optImg = optGo.AddComponent<Image>();
+                optImg.sprite = SettingsUIThemeBuilder.StepperInactiveSprite;
+                optImg.type = Image.Type.Sliced;
+                optImg.color = Color.white;
+                optImg.raycastTarget = true;
+
+                Button optBtn = optGo.AddComponent<Button>();
+                ConfigureButtonTint(optBtn, optImg);
+                if (i < optionActions.Length && optionActions[i] != null)
+                {
+                    optBtn.onClick.AddListener(optionActions[i]);
+                }
+                optGo.AddComponent<TactileButtonFeedback>();
+
+                ShadowedText optTxt = CreateShadowedLabel(
+                    optGo.transform,
+                    "Label",
+                    optionLabels[i],
+                    16.5f,
+                    FontStyles.Bold,
+                    Color.white,
+                    TextAlignmentOptions.Center,
+                    Vector2.zero
+                );
+
+                options[i] = new StepperOption
+                {
+                    button = optBtn,
+                    background = optImg,
+                    label = optTxt
+                };
+            }
+
+            return options;
+        }
+
+        private void BuildActionPlank(
+            Transform parent,
+            string plankName,
+            SettingsUIThemeBuilder.SettingIconType iconType,
+            string labelText,
+            string buttonName,
+            string buttonCaption,
+            UnityEngine.Events.UnityAction onClick)
+        {
+            GameObject plank = CreatePlankBase(parent, plankName, 62f);
+            AddPlankIconAndLabel(plank.transform, iconType, labelText, 0f, 142f);
+
+            GameObject btnGo = CreateUIGameObject(buttonName, plank.transform);
+            RectTransform btnRt = btnGo.GetComponent<RectTransform>();
+            btnRt.anchorMin = new Vector2(1f, 0.5f);
+            btnRt.anchorMax = new Vector2(1f, 0.5f);
+            btnRt.pivot = new Vector2(1f, 0.5f);
+            btnRt.anchoredPosition = new Vector2(-14f, 0f);
+            btnRt.sizeDelta = new Vector2(118f, 38f);
+
+            Image btnImg = btnGo.AddComponent<Image>();
+            btnImg.sprite = SettingsUIThemeBuilder.PillWoodButtonSprite;
+            btnImg.type = Image.Type.Sliced;
+            btnImg.color = Color.white;
+            btnImg.raycastTarget = true;
+
+            Button btn = btnGo.AddComponent<Button>();
+            ConfigureButtonTint(btn, btnImg);
+            btn.onClick.AddListener(onClick);
+            btnGo.AddComponent<TactileButtonFeedback>();
+
+            CreateShadowedLabel(
+                btnGo.transform,
+                "Label",
+                buttonCaption,
+                17f,
+                FontStyles.Bold,
+                Color.white,
+                TextAlignmentOptions.Center,
+                new Vector2(0f, -1.8f)
+            );
+        }
+
+        #endregion
+
+        #region Custom Wooden Controls (Pill Toggle, Slider, Shadowed Labels)
+
+        private WoodenPillToggle CreateWoodenPillToggle(Transform parent, string name, Vector2 rightAnchoredPos, UnityEngine.Events.UnityAction onClick)
         {
             GameObject go = CreateUIGameObject(name, parent);
             RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = new Vector2(105f, 38f);
+            rt.anchorMin = new Vector2(1f, 0.5f);
+            rt.anchorMax = new Vector2(1f, 0.5f);
+            rt.pivot = new Vector2(1f, 0.5f);
+            rt.anchoredPosition = rightAnchoredPos;
+            rt.sizeDelta = new Vector2(82f, 38f);
 
-            Image img = go.AddComponent<Image>();
-            img.color = colToggleOn;
-            img.raycastTarget = true;
-
-            Button btn = go.AddComponent<Button>();
-            btn.onClick.AddListener(onClick);
-
-            GameObject lblGo = CreateUIGameObject("Label", go.transform);
-            RectTransform lblRt = lblGo.GetComponent<RectTransform>();
-            lblRt.anchorMin = Vector2.zero;
-            lblRt.anchorMax = Vector2.one;
-            lblRt.sizeDelta = Vector2.zero;
-
-            labelTxt = lblGo.AddComponent<TextMeshProUGUI>();
-            labelTxt.text = "ON";
-            labelTxt.fontSize = 19;
-            labelTxt.fontStyle = FontStyles.Bold;
-            labelTxt.color = Color.white;
-            labelTxt.alignment = TextAlignmentOptions.Center;
-            labelTxt.raycastTarget = false;
-
-            return btn;
-        }
-
-        private Button CreateSegmentButton(Transform parent, string name, string label, Vector2 pos, Vector2 size, out Image img, UnityEngine.Events.UnityAction onClick)
-        {
-            GameObject go = CreateUIGameObject(name, parent);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            img = go.AddComponent<Image>();
-            img.color = colSegmentInactive;
-            img.raycastTarget = true;
+            // Recessed dark pill track (#23140B OFF / soft olive-moss tint ON)
+            Image trackImg = go.AddComponent<Image>();
+            trackImg.sprite = SettingsUIThemeBuilder.ToggleTrackOnSprite;
+            trackImg.type = Image.Type.Sliced;
+            trackImg.color = Color.white;
+            trackImg.raycastTarget = true;
 
             Button btn = go.AddComponent<Button>();
+            btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(onClick);
 
-            CreateButtonLabel(go.transform, label, 16);
-            return btn;
+            // Subtle ON/OFF micro text inside the open side of the recessed track
+            GameObject stateTxtGo = CreateUIGameObject("StateText", go.transform);
+            RectTransform stateRt = stateTxtGo.GetComponent<RectTransform>();
+            stateRt.anchorMin = Vector2.zero;
+            stateRt.anchorMax = Vector2.one;
+            stateRt.offsetMin = new Vector2(12f, 0f);
+            stateRt.offsetMax = new Vector2(-11f, 0f);
+            TextMeshProUGUI stateTmp = stateTxtGo.AddComponent<TextMeshProUGUI>();
+            stateTmp.text = "ON";
+            stateTmp.fontSize = 12f;
+            stateTmp.fontStyle = FontStyles.Bold;
+            stateTmp.alignment = TextAlignmentOptions.Left;
+            stateTmp.color = Color.white;
+            stateTmp.raycastTarget = false;
+
+            // Circular warm cream-gold knob (#F5E0A3 with #B88B4A rim)
+            GameObject knobGo = CreateUIGameObject("Knob", go.transform);
+            RectTransform knobRt = knobGo.GetComponent<RectTransform>();
+            knobRt.anchorMin = new Vector2(0.5f, 0.5f);
+            knobRt.anchorMax = new Vector2(0.5f, 0.5f);
+            knobRt.pivot = new Vector2(0.5f, 0.5f);
+            knobRt.anchoredPosition = new Vector2(21f, 0f);
+            knobRt.sizeDelta = new Vector2(32f, 32f);
+
+            Image knobImg = knobGo.AddComponent<Image>();
+            knobImg.sprite = SettingsUIThemeBuilder.KnobCircleSprite;
+            knobImg.preserveAspect = true;
+            knobImg.raycastTarget = false;
+
+            WoodenPillToggle toggle = go.AddComponent<WoodenPillToggle>();
+            toggle.Initialize(trackImg, knobRt, stateTmp, 21f);
+            return toggle;
         }
 
-        private Slider CreateSlider(Transform parent, string name, Vector2 pos, Vector2 size, UnityEngine.Events.UnityAction<float> onValueChanged, float min = 0f, float max = 1f)
+        private Slider CreateWoodenSlider(
+            Transform parent,
+            string name,
+            float min,
+            float max,
+            UnityEngine.Events.UnityAction<float> onValueChanged,
+            float rightPadding = 64f)
         {
             GameObject sliderGo = CreateUIGameObject(name, parent);
             RectTransform rt = sliderGo.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.offsetMin = new Vector2(0f, 0f);
+            rt.offsetMax = new Vector2(-rightPadding, 0f);
 
             Slider slider = sliderGo.AddComponent<Slider>();
             slider.minValue = min;
             slider.maxValue = max;
+            slider.direction = Slider.Direction.LeftToRight;
+            slider.transition = Selectable.Transition.None;
 
-            // Background
+            // Recessed groove track (#23140B)
             GameObject bgGo = CreateUIGameObject("Background", sliderGo.transform);
             RectTransform bgRt = bgGo.GetComponent<RectTransform>();
-            bgRt.anchorMin = new Vector2(0f, 0.25f);
-            bgRt.anchorMax = new Vector2(1f, 0.75f);
-            bgRt.sizeDelta = Vector2.zero;
+            bgRt.anchorMin = new Vector2(0f, 0.5f);
+            bgRt.anchorMax = new Vector2(1f, 0.5f);
+            bgRt.pivot = new Vector2(0.5f, 0.5f);
+            bgRt.sizeDelta = new Vector2(0f, 14f);
             Image bgImg = bgGo.AddComponent<Image>();
-            bgImg.color = new Color(0.12f, 0.16f, 0.24f, 1f);
-            bgImg.raycastTarget = false;
+            bgImg.sprite = SettingsUIThemeBuilder.SliderTrackSprite;
+            bgImg.type = Image.Type.Sliced;
+            bgImg.color = Color.white;
+            bgImg.raycastTarget = true;
 
-            // Fill Area
+            // Golden-tan fill bar
             GameObject fillArea = CreateUIGameObject("Fill Area", sliderGo.transform);
             RectTransform faRt = fillArea.GetComponent<RectTransform>();
-            faRt.anchorMin = new Vector2(0f, 0.25f);
-            faRt.anchorMax = new Vector2(1f, 0.75f);
-            faRt.offsetMin = new Vector2(5f, 0f);
-            faRt.offsetMax = new Vector2(-5f, 0f);
+            faRt.anchorMin = new Vector2(0f, 0.5f);
+            faRt.anchorMax = new Vector2(1f, 0.5f);
+            faRt.pivot = new Vector2(0.5f, 0.5f);
+            faRt.sizeDelta = new Vector2(-4f, 12f);
 
             GameObject fill = CreateUIGameObject("Fill", fillArea.transform);
             RectTransform fillRt = fill.GetComponent<RectTransform>();
             fillRt.sizeDelta = Vector2.zero;
             Image fillImg = fill.AddComponent<Image>();
-            fillImg.color = new Color(0.24f, 0.65f, 0.95f, 1f); // Vibrant light blue fill
+            fillImg.sprite = SettingsUIThemeBuilder.SliderFillSprite;
+            fillImg.type = Image.Type.Sliced;
+            fillImg.color = Color.white;
             fillImg.raycastTarget = false;
 
-            // Handle Area
+            // Circular cream-gold handle knob
             GameObject handleArea = CreateUIGameObject("Handle Slide Area", sliderGo.transform);
             RectTransform haRt = handleArea.GetComponent<RectTransform>();
             haRt.anchorMin = Vector2.zero;
@@ -636,164 +1013,220 @@ namespace DigitDuelist
 
             GameObject handle = CreateUIGameObject("Handle", handleArea.transform);
             RectTransform hRt = handle.GetComponent<RectTransform>();
-            hRt.sizeDelta = new Vector2(28f, 28f);
+            hRt.sizeDelta = new Vector2(26f, 26f);
             Image hImg = handle.AddComponent<Image>();
-            hImg.color = Color.white;
+            hImg.sprite = SettingsUIThemeBuilder.KnobCircleSprite;
+            hImg.preserveAspect = true;
             hImg.raycastTarget = true;
+            handle.AddComponent<TactileButtonFeedback>();
 
             slider.targetGraphic = hImg;
             slider.fillRect = fillRt;
             slider.handleRect = hRt;
-            slider.direction = Slider.Direction.LeftToRight;
-
             slider.onValueChanged.AddListener(onValueChanged);
             return slider;
         }
 
+        private static ShadowedText CreateShadowedLabel(
+            Transform parent,
+            string name,
+            string text,
+            float fontSize,
+            FontStyles style,
+            Color color,
+            TextAlignmentOptions alignment,
+            Vector2 shadowOffset)
+        {
+            Transform existingShadow = parent.Find($"{name}_Shadow");
+            if (existingShadow != null) Destroy(existingShadow.gameObject);
+
+            GameObject mainGo = CreateUIGameObject(name, parent);
+            RectTransform mainRt = mainGo.GetComponent<RectTransform>();
+            StretchFull(mainRt);
+
+            TextMeshProUGUI mainTmp = mainGo.AddComponent<TextMeshProUGUI>();
+            mainTmp.text = text;
+            mainTmp.fontSize = fontSize;
+            mainTmp.fontStyle = style;
+            mainTmp.alignment = alignment;
+            mainTmp.textWrappingMode = TextWrappingModes.NoWrap;
+            mainTmp.overflowMode = TextOverflowModes.Ellipsis;
+            mainTmp.raycastTarget = false;
+            SettingsUIThemeBuilder.ApplyReadableFontStyle(mainTmp, Color.white, 0f);
+
+            return new ShadowedText { main = mainTmp, shadow = null };
+        }
+
+        private static void ConfigureButtonTint(Button btn, Image targetImg)
+        {
+            btn.targetGraphic = targetImg;
+            btn.transition = Selectable.Transition.ColorTint;
+            ColorBlock cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = SettingsUIThemeBuilder.ButtonHoverTint;
+            cb.pressedColor = new Color(0.90f, 0.86f, 0.82f, 1f);
+            cb.selectedColor = Color.white;
+            cb.disabledColor = new Color(0.65f, 0.60f, 0.55f, 0.75f);
+            cb.fadeDuration = 0.08f;
+            btn.colors = cb;
+        }
+
+        private static GameObject CreateUIGameObject(string name, Transform parent = null)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform));
+            if (parent != null) go.transform.SetParent(parent, false);
+            return go;
+        }
+
+        private static void StretchFull(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private void FitModalToViewport()
+        {
+            if (cardContainer == null || settingsRootPanel == null) return;
+            RectTransform rootRt = settingsRootPanel.GetComponent<RectTransform>();
+            if (rootRt == null) return;
+
+            Vector2 viewSize = rootRt.rect.size;
+            if (viewSize.x <= 1f || viewSize.y <= 1f) return;
+
+            lastViewportSize = viewSize;
+
+            SettingsUIThemeBuilder.FitModalToViewport(
+                cardContainer,
+                rootRt,
+                new Vector2(BaseCardWidth, BaseCardHeight),
+                TopPlaqueOverflow,
+                10f,
+                0.36f
+            );
+        }
+
         #endregion
 
-        #region Tab Switching & UI Sync
-
-        private void SwitchTab(SettingsTab tab)
-        {
-            activeTab = tab;
-
-            if (panelAudio != null) panelAudio.SetActive(tab == SettingsTab.Audio);
-            if (panelEyeCare != null) panelEyeCare.SetActive(tab == SettingsTab.EyeCare);
-            if (panelDisplay != null) panelDisplay.SetActive(tab == SettingsTab.Display);
-            if (panelFlashing != null) panelFlashing.SetActive(tab == SettingsTab.Flashing);
-
-            // Highlight active tab
-            if (tabAudioImg != null) tabAudioImg.color = (tab == SettingsTab.Audio) ? colActiveTab : colInactiveTab;
-            if (tabEyeCareImg != null) tabEyeCareImg.color = (tab == SettingsTab.EyeCare) ? colActiveTab : colInactiveTab;
-            if (tabDisplayImg != null) tabDisplayImg.color = (tab == SettingsTab.Display) ? colActiveTab : colInactiveTab;
-            if (tabFlashingImg != null) tabFlashingImg.color = (tab == SettingsTab.Flashing) ? colActiveTab : colInactiveTab;
-
-            KidAudioManager.Instance?.PlayButtonClick();
-        }
+        #region UI Synchronization
 
         /// <summary>
         /// Reads all stored preferences from SettingsManager and updates controls and labels.
         /// </summary>
         public void SyncUIFromSettings()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindFirstObjectByType<SettingsManager>();
+            SyncUIFromSettings(immediate: false);
+        }
+
+        private void SyncUIFromSettings(bool immediate)
+        {
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
 
             // Audio
-            UpdateToggleUI(toggleMusicBtn, toggleMusicTxt, sm.MusicEnabled);
+            if (toggleMusic != null) toggleMusic.SetState(sm.MusicEnabled, immediate);
             if (sliderMusic != null) sliderMusic.SetValueWithoutNotify(sm.MusicVolume);
-            if (labelMusicPercent != null) labelMusicPercent.text = $"{Mathf.RoundToInt(sm.MusicVolume * 100f)}%";
+            labelMusicPercent.SetText($"{Mathf.RoundToInt(sm.MusicVolume * 100f)}%");
+            if (musicSliderGroup != null) musicSliderGroup.alpha = sm.MusicEnabled ? 1f : 0.58f;
 
-            UpdateToggleUI(toggleSfxBtn, toggleSfxTxt, sm.SfxEnabled);
+            if (toggleSfx != null) toggleSfx.SetState(sm.SfxEnabled, immediate);
             if (sliderSfx != null) sliderSfx.SetValueWithoutNotify(sm.SfxVolume);
-            if (labelSfxPercent != null) labelSfxPercent.text = $"{Mathf.RoundToInt(sm.SfxVolume * 100f)}%";
+            labelSfxPercent.SetText($"{Mathf.RoundToInt(sm.SfxVolume * 100f)}%");
+            if (sfxSliderGroup != null) sfxSliderGroup.alpha = sm.SfxEnabled ? 1f : 0.58f;
 
             // Eye Care
-            UpdateToggleUI(toggleEyeCareBtn, toggleEyeCareTxt, sm.EyeCareEnabled);
+            if (toggleEyeCare != null) toggleEyeCare.SetState(sm.EyeCareEnabled, immediate);
             UpdateIntervalButtons(sm.EyeCareIntervalMinutes);
-            UpdateToggleUI(toggleEyeSoundBtn, toggleEyeSoundTxt, sm.EyeCareSoundEnabled);
-            UpdateToggleUI(toggleAutoPauseBtn, toggleAutoPauseTxt, sm.EyeCareAutoPause);
+            if (toggleEyeSound != null) toggleEyeSound.SetState(sm.EyeCareSoundEnabled, immediate);
+            if (toggleAutoPause != null) toggleAutoPause.SetState(sm.EyeCareAutoPause, immediate);
 
-            // Display
+            // Display & Comfort
             if (sliderBrightness != null) sliderBrightness.SetValueWithoutNotify(sm.BrightnessLevel);
-            if (labelBrightnessPercent != null) labelBrightnessPercent.text = $"{Mathf.RoundToInt(sm.BrightnessLevel * 100f)}%";
-            UpdateUiScaleButtons(sm.UiScaleIndex);
-            UpdateTextSizeButtons(sm.TextSizeIndex);
-            UpdateToggleUI(toggleReduceEffectsBtn, toggleReduceEffectsTxt, sm.ReduceScreenEffects);
+            labelBrightnessPercent.SetText($"{Mathf.RoundToInt(sm.BrightnessLevel * 100f)}%");
+            UpdateStepperVisuals(uiScaleOptions, sm.UiScaleIndex);
+            UpdateStepperVisuals(textSizeOptions, sm.TextSizeIndex);
+            if (toggleReduceEffects != null) toggleReduceEffects.SetState(sm.ReduceScreenEffects, immediate);
 
             // Reduced Flashing
-            UpdateToggleUI(toggleReduceFlashingBtn, toggleReduceFlashingTxt, sm.ReduceFlashing);
-            if (imgReduceFlashingBanner != null)
-            {
-                imgReduceFlashingBanner.color = sm.ReduceFlashing ? new Color(0.12f, 0.32f, 0.24f, 0.95f) : new Color(0.24f, 0.16f, 0.16f, 0.95f);
-            }
-        }
-
-        private void UpdateToggleUI(Button btn, TextMeshProUGUI txt, bool isOn)
-        {
-            if (btn != null)
-            {
-                Image img = btn.GetComponent<Image>();
-                if (img != null) img.color = isOn ? colToggleOn : colToggleOff;
-            }
-            if (txt != null)
-            {
-                txt.text = isOn ? "ON" : "OFF";
-            }
+            if (toggleReduceFlashing != null) toggleReduceFlashing.SetState(sm.ReduceFlashing, immediate);
         }
 
         private void UpdateIntervalButtons(int interval)
         {
-            if (imgInterval15 != null) imgInterval15.color = (interval == 15) ? colSegmentActive : colSegmentInactive;
-            if (imgInterval20 != null) imgInterval20.color = (interval == 20) ? colSegmentActive : colSegmentInactive;
-            if (imgInterval30 != null) imgInterval30.color = (interval == 30) ? colSegmentActive : colSegmentInactive;
+            int idx = interval == 15 ? 0 : (interval == 30 ? 2 : 1);
+            UpdateStepperVisuals(intervalOptions, idx);
         }
 
-        private void UpdateUiScaleButtons(int index)
+        private static void UpdateStepperVisuals(StepperOption[] options, int activeIndex)
         {
-            if (imgUiScaleSmall != null) imgUiScaleSmall.color = (index == 0) ? colSegmentActive : colSegmentInactive;
-            if (imgUiScaleMed != null) imgUiScaleMed.color = (index == 1) ? colSegmentActive : colSegmentInactive;
-            if (imgUiScaleLarge != null) imgUiScaleLarge.color = (index == 2) ? colSegmentActive : colSegmentInactive;
-        }
-
-        private void UpdateTextSizeButtons(int index)
-        {
-            if (imgTextSmall != null) imgTextSmall.color = (index == 0) ? colSegmentActive : colSegmentInactive;
-            if (imgTextMed != null) imgTextMed.color = (index == 1) ? colSegmentActive : colSegmentInactive;
-            if (imgTextLarge != null) imgTextLarge.color = (index == 2) ? colSegmentActive : colSegmentInactive;
+            if (options == null) return;
+            for (int i = 0; i < options.Length; i++)
+            {
+                bool active = (i == activeIndex);
+                if (options[i].background != null)
+                {
+                    options[i].background.sprite = active
+                        ? SettingsUIThemeBuilder.StepperActiveSprite
+                        : SettingsUIThemeBuilder.StepperInactiveSprite;
+                    options[i].background.color = Color.white;
+                }
+                options[i].label.SetColor(Color.white);
+            }
         }
 
         #endregion
 
-        #region User Event Handlers
+        #region User Event Handlers (Strict Preservation of All Existing Bindings)
 
         private void OnToggleMusicClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.MusicEnabled = !sm.MusicEnabled;
-            UpdateToggleUI(toggleMusicBtn, toggleMusicTxt, sm.MusicEnabled);
+            if (toggleMusic != null) toggleMusic.SetState(sm.MusicEnabled);
+            if (musicSliderGroup != null) musicSliderGroup.alpha = sm.MusicEnabled ? 1f : 0.58f;
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnMusicSliderChanged(float val)
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.MusicVolume = val;
-            if (labelMusicPercent != null) labelMusicPercent.text = $"{Mathf.RoundToInt(val * 100f)}%";
+            labelMusicPercent.SetText($"{Mathf.RoundToInt(val * 100f)}%");
         }
 
         private void OnToggleSfxClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.SfxEnabled = !sm.SfxEnabled;
-            UpdateToggleUI(toggleSfxBtn, toggleSfxTxt, sm.SfxEnabled);
+            if (toggleSfx != null) toggleSfx.SetState(sm.SfxEnabled);
+            if (sfxSliderGroup != null) sfxSliderGroup.alpha = sm.SfxEnabled ? 1f : 0.58f;
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnSfxSliderChanged(float val)
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.SfxVolume = val;
-            if (labelSfxPercent != null) labelSfxPercent.text = $"{Mathf.RoundToInt(val * 100f)}%";
+            labelSfxPercent.SetText($"{Mathf.RoundToInt(val * 100f)}%");
         }
 
         private void OnToggleEyeCareClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.EyeCareEnabled = !sm.EyeCareEnabled;
-            UpdateToggleUI(toggleEyeCareBtn, toggleEyeCareTxt, sm.EyeCareEnabled);
+            if (toggleEyeCare != null) toggleEyeCare.SetState(sm.EyeCareEnabled);
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnSelectInterval(int minutes)
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.EyeCareIntervalMinutes = minutes;
             UpdateIntervalButtons(minutes);
@@ -802,26 +1235,26 @@ namespace DigitDuelist
 
         private void OnToggleEyeSoundClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.EyeCareSoundEnabled = !sm.EyeCareSoundEnabled;
-            UpdateToggleUI(toggleEyeSoundBtn, toggleEyeSoundTxt, sm.EyeCareSoundEnabled);
+            if (toggleEyeSound != null) toggleEyeSound.SetState(sm.EyeCareSoundEnabled);
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnToggleAutoPauseClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.EyeCareAutoPause = !sm.EyeCareAutoPause;
-            UpdateToggleUI(toggleAutoPauseBtn, toggleAutoPauseTxt, sm.EyeCareAutoPause);
+            if (toggleAutoPause != null) toggleAutoPause.SetState(sm.EyeCareAutoPause);
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnTestBreakScreenClicked()
         {
             KidAudioManager.Instance?.PlayButtonClick();
-            EyeCareReminderManager rem = EyeCareReminderManager.Instance ?? FindFirstObjectByType<EyeCareReminderManager>();
+            EyeCareReminderManager rem = EyeCareReminderManager.Instance ?? FindAnyObjectByType<EyeCareReminderManager>();
             if (rem != null)
             {
                 rem.TriggerReminder(true);
@@ -830,61 +1263,58 @@ namespace DigitDuelist
 
         private void OnBrightnessSliderChanged(float val)
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.BrightnessLevel = val;
-            if (labelBrightnessPercent != null) labelBrightnessPercent.text = $"{Mathf.RoundToInt(val * 100f)}%";
+            labelBrightnessPercent.SetText($"{Mathf.RoundToInt(val * 100f)}%");
         }
 
         private void OnSelectUiScale(int index)
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.UiScaleIndex = index;
-            UpdateUiScaleButtons(index);
+            UpdateStepperVisuals(uiScaleOptions, index);
             KidAudioManager.Instance?.PlayButtonClick();
+            FitModalToViewport();
         }
 
         private void OnSelectTextSize(int index)
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.TextSizeIndex = index;
-            UpdateTextSizeButtons(index);
+            UpdateStepperVisuals(textSizeOptions, index);
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnToggleReduceEffectsClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.ReduceScreenEffects = !sm.ReduceScreenEffects;
-            UpdateToggleUI(toggleReduceEffectsBtn, toggleReduceEffectsTxt, sm.ReduceScreenEffects);
+            if (toggleReduceEffects != null) toggleReduceEffects.SetState(sm.ReduceScreenEffects);
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnToggleReduceFlashingClicked()
         {
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm == null) return;
             sm.ReduceFlashing = !sm.ReduceFlashing;
-            UpdateToggleUI(toggleReduceFlashingBtn, toggleReduceFlashingTxt, sm.ReduceFlashing);
-            if (imgReduceFlashingBanner != null)
-            {
-                imgReduceFlashingBanner.color = sm.ReduceFlashing ? new Color(0.12f, 0.32f, 0.24f, 0.95f) : new Color(0.24f, 0.16f, 0.16f, 0.95f);
-            }
+            if (toggleReduceFlashing != null) toggleReduceFlashing.SetState(sm.ReduceFlashing);
             KidAudioManager.Instance?.PlayButtonClick();
         }
 
         private void OnResetDefaultsClicked()
         {
             KidAudioManager.Instance?.PlayButtonClick();
-            SettingsManager sm = SettingsManager.Instance;
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm != null)
             {
                 sm.ResetToDefaults();
-                SyncUIFromSettings();
-                GameManager.Instance?.Notify("⚙️ Settings reset to default values!");
+                SyncUIFromSettings(immediate: false);
+                GameManager.Instance?.Notify("Settings reset to default values!");
             }
         }
 
@@ -897,4 +1327,3 @@ namespace DigitDuelist
         #endregion
     }
 }
-

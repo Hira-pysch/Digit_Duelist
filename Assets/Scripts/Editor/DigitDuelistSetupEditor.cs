@@ -311,7 +311,7 @@ namespace DigitDuelist.Editor
             tmp.fontSize = fontSize;
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = color;
+            tmp.color = Color.white;
             tmp.raycastTarget = false;
 
             return tmp;
@@ -330,7 +330,7 @@ namespace DigitDuelist.Editor
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = new Color(0.85f, 0.9f, 0.95f, 0.85f);
+            tmp.color = Color.white;
             tmp.raycastTarget = false;
 
             return tmp;
@@ -350,7 +350,7 @@ namespace DigitDuelist.Editor
             tmp.fontSize = fontSize;
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = align;
-            tmp.color = color ?? Color.white;
+            tmp.color = Color.white;
             tmp.raycastTarget = false;
 
             return tmp;

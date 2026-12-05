@@ -115,7 +115,7 @@ namespace DigitDuelist.Editor
                 titleTmp.fontSize = 34;
                 titleTmp.alignment = TextAlignmentOptions.Center;
                 titleTmp.fontStyle = FontStyles.Bold;
-                titleTmp.color = new Color(1f, 0.88f, 0.3f);
+                titleTmp.color = Color.white;
 
                 // Visual Grid
                 GameObject gridGo = new GameObject("VisualGridText");
@@ -139,7 +139,7 @@ namespace DigitDuelist.Editor
                 expTmp.text = "3 groups of 4 = 12 total stars!";
                 expTmp.fontSize = 24;
                 expTmp.alignment = TextAlignmentOptions.Center;
-                expTmp.color = new Color(0.85f, 0.95f, 1f);
+                expTmp.color = Color.white;
 
                 // Dismiss Button
                 GameObject btnGo = CreateButton(hintCardGo.transform, "Btn_DismissHint", "GOT IT! 👍", new Vector2(0, -165), new Vector2(240, 50), ButtonActionType.DismissHint, new Color(0.2f, 0.75f, 0.35f));
@@ -191,7 +191,7 @@ namespace DigitDuelist.Editor
                 titleTmp.fontSize = 52;
                 titleTmp.alignment = TextAlignmentOptions.Center;
                 titleTmp.fontStyle = FontStyles.Bold;
-                titleTmp.color = new Color(1f, 0.88f, 0.25f);
+                titleTmp.color = Color.white;
 
                 // Subtitle
                 GameObject subGo = new GameObject("SubtitleText");
@@ -203,7 +203,7 @@ namespace DigitDuelist.Editor
                 subTmp.text = "Choose 1 Permanent Stat Buff for your hero:";
                 subTmp.fontSize = 26;
                 subTmp.alignment = TextAlignmentOptions.Center;
-                subTmp.color = new Color(0.8f, 0.92f, 1f);
+                subTmp.color = Color.white;
 
                 Button[] optionButtons = new Button[3];
                 TextMeshProUGUI[] optionTitles = new TextMeshProUGUI[3];
@@ -253,7 +253,7 @@ namespace DigitDuelist.Editor
                     cDescTmp.text = descs[i];
                     cDescTmp.fontSize = 18;
                     cDescTmp.alignment = TextAlignmentOptions.Center;
-                    cDescTmp.color = new Color(0.9f, 0.95f, 1f);
+                    cDescTmp.color = Color.white;
                     optionDescs[i] = cDescTmp;
 
                     // Card Badge
@@ -267,7 +267,7 @@ namespace DigitDuelist.Editor
                     badgeTmp.fontSize = 28;
                     badgeTmp.fontStyle = FontStyles.Bold;
                     badgeTmp.alignment = TextAlignmentOptions.Center;
-                    badgeTmp.color = new Color(1f, 0.95f, 0.3f);
+                    badgeTmp.color = Color.white;
                     optionBadges[i] = badgeTmp;
 
                     // Select Button

@@ -354,10 +354,24 @@ namespace DigitDuelist
         {
             if (targetCamera == null || backdropRoot == null) return;
 
-            float fov = targetCamera.fieldOfView;
             float aspect = targetCamera.aspect;
             if (aspect <= 0.01f) aspect = 16f / 9f;
 
+            // Keep default 48 deg vertical FOV on widescreen (16:9 / 21:9), and smoothly widen vertical FOV
+            // on narrower tablets/portrait phones so both duelists remain comfortably in frame.
+            if (Application.isPlaying)
+            {
+                const float defaultHalfV = 0.4452287f; // tan(24 deg)
+                float minHalfH = 5.4f / 8.0f;          // Keeps +/-4.1 world characters inside view
+                float neededHalfV = Mathf.Max(defaultHalfV, minHalfH / Mathf.Max(0.42f, aspect));
+                float responsiveFov = Mathf.Clamp(2f * Mathf.Atan(neededHalfV) * Mathf.Rad2Deg, 48f, 92f);
+                if (Mathf.Abs(targetCamera.fieldOfView - responsiveFov) > 0.05f)
+                {
+                    targetCamera.fieldOfView = responsiveFov;
+                }
+            }
+
+            float fov = targetCamera.fieldOfView;
             float frustumHeight = 2f * distanceFromCamera * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
             float frustumWidth = frustumHeight * aspect;
 

@@ -58,7 +58,7 @@ namespace DigitDuelist
                         }
                         sb.AppendLine();
                     }
-                    sb.Append($"<size=80%><color=#88D49E>(Count them all up = {question.correctAnswer}!)</color></size>");
+                    sb.Append($"<size=80%>(Count them all up = {question.correctAnswer}!)</size>");
                     visualContent = sb.ToString();
                     break;
 

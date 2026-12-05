@@ -69,12 +69,24 @@ namespace DigitDuelist
         private Transform spine03;
         private Transform neck;
         private Transform head;
+        private Transform clavicleL;
         private Transform shoulderL;
         private Transform elbowL;
         private Transform handL;
+        private Transform clavicleR;
         private Transform shoulderR;
         private Transform elbowR;
         private Transform handR;
+
+        // Canonical Synty PolygonKnights upright FBX rest-pose rotations (prevents Edit-Mode/reload compounding)
+        private static readonly Quaternion SyntyHipsBindRot = new Quaternion(0.46113664f, -0.5360532f, -0.46113664f, 0.5360532f);
+        private static readonly Quaternion SyntySpine01BindRot = new Quaternion(0.9950197f, -0.09967895f, 0f, 0f);
+        private static readonly Quaternion SyntySpine02BindRot = new Quaternion(0.99518615f, -0.098002784f, 0f, 0f);
+        private static readonly Quaternion SyntySpine03BindRot = new Quaternion(0.9938103f, -0.11109032f, 0f, 0f);
+        private static readonly Quaternion SyntyNeckBindRot = new Quaternion(0f, 0f, 0.04173335f, 0.9991288f);
+        private static readonly Quaternion SyntyHeadBindRot = new Quaternion(0.458571f, -0.5382496f, 0.458571f, 0.5382496f);
+        private static readonly Quaternion SyntyClavicleLBindRot = new Quaternion(-0.57854766f, 0.6324858f, -0.3525135f, -0.37547135f);
+        private static readonly Quaternion SyntyClavicleRBindRot = new Quaternion(0.6324858f, 0.57854766f, 0.37547132f, -0.3525135f);
 
         private readonly Dictionary<Transform, Quaternion> bindRotations = new Dictionary<Transform, Quaternion>();
         private bool skeletonCached = false;
@@ -176,21 +188,43 @@ namespace DigitDuelist
                     case "Spine_03": spine03 = t; break;
                     case "Neck": neck = t; break;
                     case "Head": head = t; break;
+                    case "Clavicle_L": clavicleL = t; break;
                     case "Shoulder_L": shoulderL = t; break;
                     case "Elbow_L": elbowL = t; break;
                     case "Hand_L": handL = t; break;
+                    case "Clavicle_R": clavicleR = t; break;
                     case "Shoulder_R": shoulderR = t; break;
                     case "Elbow_R": elbowR = t; break;
                     case "Hand_R": handR = t; break;
                 }
             }
 
-            RegisterBindBone(hips);
-            RegisterBindBone(spine01);
-            RegisterBindBone(spine02);
-            RegisterBindBone(spine03);
-            RegisterBindBone(neck);
-            RegisterBindBone(head);
+            // Synty PolygonKnights characters share identical FBX rest-pose spine rotations; using the
+            // canonical rest quaternions guarantees zero posture drift even after Edit-Mode reloads.
+            bool isSyntyRig = rootBone != null && hips != null && spine01 != null && spine01.parent == hips;
+            if (isSyntyRig)
+            {
+                RegisterCanonicalBindBone(hips, SyntyHipsBindRot);
+                RegisterCanonicalBindBone(spine01, SyntySpine01BindRot);
+                RegisterCanonicalBindBone(spine02, SyntySpine02BindRot);
+                RegisterCanonicalBindBone(spine03, SyntySpine03BindRot);
+                RegisterCanonicalBindBone(neck, SyntyNeckBindRot);
+                RegisterCanonicalBindBone(head, SyntyHeadBindRot);
+                RegisterCanonicalBindBone(clavicleL, SyntyClavicleLBindRot);
+                RegisterCanonicalBindBone(clavicleR, SyntyClavicleRBindRot);
+            }
+            else
+            {
+                RegisterBindBone(hips);
+                RegisterBindBone(spine01);
+                RegisterBindBone(spine02);
+                RegisterBindBone(spine03);
+                RegisterBindBone(neck);
+                RegisterBindBone(head);
+                RegisterBindBone(clavicleL);
+                RegisterBindBone(clavicleR);
+            }
+
             RegisterBindBone(shoulderL);
             RegisterBindBone(elbowL);
             RegisterBindBone(handL);
@@ -233,6 +267,15 @@ namespace DigitDuelist
             if (bone != null && !bindRotations.ContainsKey(bone))
             {
                 bindRotations[bone] = bone.localRotation;
+            }
+        }
+
+        private void RegisterCanonicalBindBone(Transform bone, Quaternion canonicalLocalRot)
+        {
+            if (bone != null)
+            {
+                bindRotations[bone] = canonicalLocalRot;
+                bone.localRotation = canonicalLocalRot;
             }
         }
 
@@ -423,24 +466,24 @@ namespace DigitDuelist
 
             if (isPlayer)
             {
-                // Knight sword & shield guard stance
+                // Knight upright sword & shield guard stance
                 rightUpperArmDir = new Vector3(0.42f, -0.78f, 0.32f + breath * 0.04f);
                 rightForearmDir = new Vector3(0.05f, 0.24f + breath * 0.06f, 0.92f);
                 leftUpperArmDir = new Vector3(-0.36f, -0.68f, 0.56f);
                 leftForearmDir = new Vector3(0.24f, 0.16f + breath * 0.04f, 0.92f);
                 bladeUpDir = new Vector3(0.04f, 0.84f + breath * 0.05f, 0.54f);
-                torsoPitch = 3f + breath * (breatheHeight * 35f);
+                torsoPitch = -1.5f + breath * (breatheHeight * 22f);
                 torsoTwist = sway * idleSwayAngle;
             }
             else
             {
-                // Challenger halberd ready stance
+                // Challenger upright halberd ready stance
                 rightUpperArmDir = new Vector3(0.45f, -0.72f, 0.36f + breath * 0.04f);
                 rightForearmDir = new Vector3(-0.08f, 0.30f + breath * 0.06f, 0.92f);
                 leftUpperArmDir = new Vector3(-0.38f, -0.66f, 0.62f);
                 leftForearmDir = new Vector3(0.32f, 0.12f + breath * 0.04f, 0.90f);
                 bladeUpDir = new Vector3(-0.05f, 0.90f + breath * 0.04f, 0.42f);
-                torsoPitch = 4f + breath * (breatheHeight * 35f);
+                torsoPitch = -1.5f + breath * (breatheHeight * 22f);
                 torsoTwist = sway * idleSwayAngle;
             }
 
@@ -527,10 +570,10 @@ namespace DigitDuelist
             }
 
             // Apply subtle upper-body breathing & combat lean (feet remain 100% locked on ground)
-            RotateBoneInCharacterSpace(spine01, new Vector3(torsoPitch * 0.45f, torsoTwist * 0.4f, 0f));
+            RotateBoneInCharacterSpace(spine01, new Vector3(torsoPitch * 0.40f, torsoTwist * 0.4f, 0f));
             RotateBoneInCharacterSpace(spine02, new Vector3(torsoPitch * 0.35f, torsoTwist * 0.35f, 0f));
             RotateBoneInCharacterSpace(spine03, new Vector3(torsoPitch * 0.25f, torsoTwist * 0.25f, 0f));
-            RotateBoneInCharacterSpace(head, new Vector3(-torsoPitch * 0.35f, -torsoTwist * 0.35f, 0f));
+            RotateBoneInCharacterSpace(head, new Vector3(-torsoPitch * 0.85f, -torsoTwist * 0.65f, 0f));
 
             // Pose Right Arm (Weapon Arm)
             AimLimb(shoulderR, elbowR, rightUpperArmDir);

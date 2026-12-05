@@ -51,15 +51,46 @@ namespace DigitDuelist
         [SerializeField] private GameObject notificationContainer;
         [SerializeField] private TextMeshProUGUI notificationText;
 
-        private Color defaultButtonColor = new Color(0.18f, 0.25f, 0.38f, 1f);
-        private Color correctButtonColor = new Color(0.15f, 0.65f, 0.25f, 1f);
-        private Color wrongButtonColor = new Color(0.75f, 0.2f, 0.2f, 1f);
+        private Color defaultButtonColor = Color.white;
+        private Color correctButtonColor = Color.white;
+        private Color wrongButtonColor = Color.white;
         private Coroutine questionPopCoroutine;
 
         private RectTransform playerNameRect;
         private RectTransform playerHealthPlateRect;
         private RectTransform enemyHealthPlateRect;
         private Image brightnessOverlayImage;
+
+        // Cached shadow labels & HUD styling handles for the wooden-and-felt combat skin
+        private TextMeshProUGUI questionTextShadow;
+        private readonly TextMeshProUGUI[] choiceButtonTextShadows = new TextMeshProUGUI[4];
+        private TextMeshProUGUI levelBadgeShadow;
+        private TextMeshProUGUI modeBadgeShadow;
+        private TextMeshProUGUI scoreTextShadow;
+        private TextMeshProUGUI streakTextShadow;
+        private TextMeshProUGUI playerHealthShadow;
+        private TextMeshProUGUI enemyHealthShadow;
+        private TextMeshProUGUI playerNameShadow;
+        private TextMeshProUGUI enemyNameShadow;
+        private TextMeshProUGUI notificationShadow;
+        private RectTransform playerNameTrimRect;
+        private RectTransform enemyNameTrimRect;
+
+        // Responsive layout handles across desktop, tablet, and mobile viewports
+        private RectTransform gameplayPanelRect;
+        private RectTransform topLeftHudPlaqueRect;
+        private RectTransform topCenterScorePlaqueRect;
+        private RectTransform questionCardRect;
+        private RectTransform pauseModalCardRect;
+        private RectTransform victoryModalCardRect;
+        private RectTransform defeatModalCardRect;
+        private Button hudPauseButton;
+        private Button hudExitButton;
+        private Vector2 lastViewportSize;
+        private Rect lastSafeArea;
+        private float currentHealthPlateScale = 1f;
+        private float currentChoiceLayoutScale = 1f;
+        private float currentChoiceYOffset = 0f;
 
         private void Awake()
         {
@@ -194,14 +225,20 @@ namespace DigitDuelist
 
             if (questionText != null)
             {
-                questionText.fontSize = 44f * multiplier;
+                questionText.fontSize = 48f * multiplier;
+                if (questionTextShadow != null) questionTextShadow.fontSize = questionText.fontSize;
             }
 
             if (choiceButtonTexts != null)
             {
-                foreach (var txt in choiceButtonTexts)
+                for (int i = 0; i < choiceButtonTexts.Length; i++)
                 {
-                    if (txt != null) txt.fontSize = 28f * multiplier;
+                    var txt = choiceButtonTexts[i];
+                    if (txt != null) txt.fontSize = 34f * multiplier;
+                    if (i < choiceButtonTextShadows.Length && choiceButtonTextShadows[i] != null)
+                    {
+                        choiceButtonTextShadows[i].fontSize = 34f * multiplier;
+                    }
                 }
             }
         }
@@ -247,13 +284,53 @@ namespace DigitDuelist
         private void Start()
         {
             if (notificationContainer != null) notificationContainer.SetActive(false);
+            ApplyResponsiveLayoutsIfNeeded(force: true);
             AlignHealthBarsWithCharacters();
             SetupAllButtonListeners();
         }
 
         private void LateUpdate()
         {
+            ApplyResponsiveLayoutsIfNeeded(force: false);
             AlignHealthBarsWithCharacters();
+        }
+
+        private GameObject FindScenePanel(string panelName)
+        {
+            GameObject activeGo = GameObject.Find(panelName);
+            if (activeGo != null) return activeGo;
+
+            Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (Canvas c in canvases)
+            {
+                if (c == null) continue;
+                Transform found = FindChildRecursive(c.transform, panelName);
+                if (found != null) return found.gameObject;
+            }
+
+            RectTransform[] allRects = FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (RectTransform rt in allRects)
+            {
+                if (rt != null && rt.gameObject.name.Equals(panelName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return rt.gameObject;
+                }
+            }
+
+            return null;
+        }
+
+        private static Transform FindChildRecursive(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform child = root.GetChild(i);
+                if (child.name.Equals(targetName, StringComparison.OrdinalIgnoreCase)) return child;
+                Transform nested = FindChildRecursive(child, targetName);
+                if (nested != null) return nested;
+            }
+            return null;
         }
 
         /// <summary>
@@ -266,7 +343,7 @@ namespace DigitDuelist
             if (hudParent == null && enemyHealthSlider != null) hudParent = enemyHealthSlider.transform.parent;
             if (hudParent == null) return;
 
-            // Locate the Player (Knight) name label in Gameplay_Panel
+            TextMeshProUGUI playerNameTmp = null;
             if (playerNameRect == null)
             {
                 TextMeshProUGUI[] labels = hudParent.GetComponentsInChildren<TextMeshProUGUI>(true);
@@ -275,40 +352,80 @@ namespace DigitDuelist
                     if (lbl != null && lbl != playerHealthText && lbl != enemyHealthText && lbl != enemyNameText &&
                         lbl.text != null && lbl.text.IndexOf("Player", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
+                        playerNameTmp = lbl;
                         playerNameRect = lbl.GetComponent<RectTransform>();
-                        lbl.color = new Color(0.75f, 0.92f, 1f, 1f);
-                        lbl.fontStyle = FontStyles.Bold;
                         break;
                     }
                 }
             }
+            else
+            {
+                playerNameTmp = playerNameRect.GetComponent<TextMeshProUGUI>();
+            }
+
+            if (playerNameTmp != null)
+            {
+                playerNameTmp.fontSize = 19f;
+                playerNameTmp.fontStyle = FontStyles.Bold;
+                playerNameTmp.alignment = TextAlignmentOptions.Center;
+                playerNameTmp.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(playerNameTmp, Color.white, 0f);
+                playerNameShadow = EnsureAttachedShadowLabel(playerNameTmp, "Name_Shadow", new Vector2(0f, -2f));
+            }
 
             if (enemyNameText != null)
             {
-                enemyNameText.color = new Color(1f, 0.80f, 0.80f, 1f);
+                enemyNameText.fontSize = 19f;
                 enemyNameText.fontStyle = FontStyles.Bold;
+                enemyNameText.alignment = TextAlignmentOptions.Center;
+                enemyNameText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(enemyNameText, Color.white, 0f);
+                enemyNameShadow = EnsureAttachedShadowLabel(enemyNameText, "Name_Shadow", new Vector2(0f, -2f));
             }
 
             if (playerHealthText != null)
             {
-                playerHealthText.color = Color.white;
+                playerHealthText.fontSize = 21f;
                 playerHealthText.fontStyle = FontStyles.Bold;
+                playerHealthText.alignment = TextAlignmentOptions.Center;
+                playerHealthText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(playerHealthText, Color.white, 0f);
+                playerHealthShadow = EnsureAttachedShadowLabel(playerHealthText, "HP_Shadow", new Vector2(1.5f, -2f));
             }
 
             if (enemyHealthText != null)
             {
-                enemyHealthText.color = Color.white;
+                enemyHealthText.fontSize = 21f;
                 enemyHealthText.fontStyle = FontStyles.Bold;
+                enemyHealthText.alignment = TextAlignmentOptions.Center;
+                enemyHealthText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(enemyHealthText, Color.white, 0f);
+                enemyHealthShadow = EnsureAttachedShadowLabel(enemyHealthText, "HP_Shadow", new Vector2(1.5f, -2f));
             }
 
-            playerHealthPlateRect = GetOrCreateHealthPlate(hudParent, "PlayerHUDPlate", new Vector2(-620f, 95f), playerHealthSlider != null ? playerHealthSlider.transform : null);
-            enemyHealthPlateRect = GetOrCreateHealthPlate(hudParent, "EnemyHUDPlate", new Vector2(620f, 95f), enemyHealthSlider != null ? enemyHealthSlider.transform : null);
+            StyleBarSlider(playerHealthSlider, SettingsUIThemeBuilder.HpGreenFillSprite, false);
+            StyleBarSlider(enemyHealthSlider, SettingsUIThemeBuilder.HpRedFillSprite, false);
+
+            playerHealthPlateRect = GetOrCreateHealthPlate(hudParent, "PlayerHUDPlate", new Vector2(-620f, 95f), playerHealthSlider != null ? playerHealthSlider.transform : null, out playerNameTrimRect);
+            enemyHealthPlateRect = GetOrCreateHealthPlate(hudParent, "EnemyHUDPlate", new Vector2(620f, 95f), enemyHealthSlider != null ? enemyHealthSlider.transform : null, out enemyNameTrimRect);
+
+            // Guarantee HP numbers render directly above the HP fill bars
+            if (playerHealthSlider != null && playerHealthText != null &&
+                playerHealthText.transform.GetSiblingIndex() <= playerHealthSlider.transform.GetSiblingIndex())
+            {
+                playerHealthText.transform.SetSiblingIndex(playerHealthSlider.transform.GetSiblingIndex() + 1);
+            }
+            if (enemyHealthSlider != null && enemyHealthText != null &&
+                enemyHealthText.transform.GetSiblingIndex() <= enemyHealthSlider.transform.GetSiblingIndex())
+            {
+                enemyHealthText.transform.SetSiblingIndex(enemyHealthSlider.transform.GetSiblingIndex() + 1);
+            }
 
             SetHealthGroupPosition(true, new Vector2(-620f, 95f));
             SetHealthGroupPosition(false, new Vector2(620f, 95f));
         }
 
-        private RectTransform GetOrCreateHealthPlate(Transform parent, string plateName, Vector2 anchoredPos, Transform sliderTransform)
+        private RectTransform GetOrCreateHealthPlate(Transform parent, string plateName, Vector2 anchoredPos, Transform sliderTransform, out RectTransform trimRect)
         {
             Transform existing = parent.Find(plateName);
             GameObject plateGo;
@@ -327,12 +444,25 @@ namespace DigitDuelist
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = anchoredPos;
-            rt.sizeDelta = new Vector2(336f, 102f);
+            rt.sizeDelta = new Vector2(342f, 92f);
 
-            Image img = plateGo.GetComponent<Image>();
-            if (img == null) img = plateGo.AddComponent<Image>();
-            img.color = new Color(0.06f, 0.09f, 0.15f, 0.84f);
+            Image img = plateGo.GetComponent<Image>() ?? plateGo.AddComponent<Image>();
+            img.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
+            img.type = Image.Type.Sliced;
+            img.color = Color.white;
             img.raycastTarget = false;
+
+            EnsureDropShadowChild(rt, "PlateShadow", new Vector2(0f, -4f), new Vector2(12f, 12f), 0.45f);
+
+            // Recessed espresso strip for the character title
+            trimRect = GetOrCreateSubElement(rt, "NameTrimStrip", new Vector2(0f, -21f), new Vector2(312f, 30f));
+            Image trimImg = trimRect.GetComponent<Image>() ?? trimRect.gameObject.AddComponent<Image>();
+            trimImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
+            trimImg.type = Image.Type.Sliced;
+            trimImg.color = Color.white;
+            trimImg.raycastTarget = false;
+
+            EnsureCornerRivets(rt, 11f, 11f, 8.5f);
 
             if (sliderTransform != null)
             {
@@ -348,35 +478,68 @@ namespace DigitDuelist
 
         private void SetHealthGroupPosition(bool isPlayerGroup, Vector2 centerPos)
         {
+            float s = currentHealthPlateScale;
+            Vector3 vecScale = new Vector3(s, s, 1f);
+
             if (isPlayerGroup)
             {
-                if (playerHealthPlateRect != null) playerHealthPlateRect.anchoredPosition = centerPos;
-                if (playerHealthText != null) playerHealthText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 31f);
+                if (playerHealthPlateRect != null)
+                {
+                    playerHealthPlateRect.anchoredPosition = centerPos;
+                    playerHealthPlateRect.localScale = vecScale;
+                }
                 if (playerHealthSlider != null)
                 {
                     RectTransform sRt = playerHealthSlider.GetComponent<RectTransform>();
                     if (sRt != null)
                     {
-                        sRt.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 1f);
-                        sRt.sizeDelta = new Vector2(300f, 26f);
+                        sRt.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
+                        sRt.sizeDelta = new Vector2(304f, 30f);
+                        sRt.localScale = vecScale;
                     }
                 }
-                if (playerNameRect != null) playerNameRect.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 33f);
+                if (playerHealthText != null)
+                {
+                    playerHealthText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
+                    playerHealthText.rectTransform.sizeDelta = new Vector2(292f, 30f);
+                    playerHealthText.rectTransform.localScale = vecScale;
+                }
+                if (playerNameRect != null)
+                {
+                    playerNameRect.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 21f * s);
+                    playerNameRect.sizeDelta = new Vector2(298f, 28f);
+                    playerNameRect.localScale = vecScale;
+                }
             }
             else
             {
-                if (enemyHealthPlateRect != null) enemyHealthPlateRect.anchoredPosition = centerPos;
-                if (enemyHealthText != null) enemyHealthText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 31f);
+                if (enemyHealthPlateRect != null)
+                {
+                    enemyHealthPlateRect.anchoredPosition = centerPos;
+                    enemyHealthPlateRect.localScale = vecScale;
+                }
                 if (enemyHealthSlider != null)
                 {
                     RectTransform sRt = enemyHealthSlider.GetComponent<RectTransform>();
                     if (sRt != null)
                     {
-                        sRt.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 1f);
-                        sRt.sizeDelta = new Vector2(300f, 26f);
+                        sRt.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
+                        sRt.sizeDelta = new Vector2(304f, 30f);
+                        sRt.localScale = vecScale;
                     }
                 }
-                if (enemyNameText != null) enemyNameText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 33f);
+                if (enemyHealthText != null)
+                {
+                    enemyHealthText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
+                    enemyHealthText.rectTransform.sizeDelta = new Vector2(292f, 30f);
+                    enemyHealthText.rectTransform.localScale = vecScale;
+                }
+                if (enemyNameText != null)
+                {
+                    enemyNameText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 21f * s);
+                    enemyNameText.rectTransform.sizeDelta = new Vector2(298f, 28f);
+                    enemyNameText.rectTransform.localScale = vecScale;
+                }
             }
         }
 
@@ -407,19 +570,39 @@ namespace DigitDuelist
                 }
             }
 
+            float panelWidth = panelRect.rect.width > 100f ? panelRect.rect.width : 1920f;
+            float panelHeight = panelRect.rect.height > 100f ? panelRect.rect.height : 1080f;
+            float halfPanelWidth = panelWidth * 0.5f;
+
+            SettingsUIThemeBuilder.GetCanvasSafePadding(panelRect, out float safeLeft, out float safeRight, out float safeTop, out _);
+
+            float usableHalfW = Mathf.Max(140f, halfPanelWidth - Mathf.Max(safeLeft, safeRight) - 14f);
+            currentHealthPlateScale = usableHalfW < 540f ? Mathf.Clamp((usableHalfW - 8f) / 362f, 0.54f, 0.96f) : 1.0f;
+
+            float scaledHalfPlate = 171f * currentHealthPlateScale;
+            float minSepFromCenter = usableHalfW < 580f ? (scaledHalfPlate + 10f) : 420f;
+            float maxBoundX = Mathf.Max(minSepFromCenter, Mathf.Min(740f, usableHalfW - scaledHalfPlate));
+            float minY = panelHeight < 860f ? 60f : 72f;
+            float maxY = Mathf.Max(minY + 40f, panelHeight * 0.5f - safeTop - 160f);
+            if (usableHalfW < 480f)
+            {
+                // Portrait phones: keep plates comfortably below stacked top HUD bar and above characters
+                minY = Mathf.Min(135f, maxY - 10f);
+            }
+
             Vector2 playerScreen = RectTransformUtility.WorldToScreenPoint(cam, playerHeadWorld);
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(panelRect, playerScreen, uiCam, out Vector2 playerCanvasPos))
             {
-                playerCanvasPos.x = Mathf.Clamp(playerCanvasPos.x, -740f, -450f);
-                playerCanvasPos.y = Mathf.Clamp(playerCanvasPos.y + 42f, 55f, 210f);
+                playerCanvasPos.x = Mathf.Clamp(playerCanvasPos.x, -maxBoundX, -minSepFromCenter);
+                playerCanvasPos.y = Mathf.Clamp(playerCanvasPos.y + 42f, minY, Mathf.Min(230f, maxY));
                 SetHealthGroupPosition(true, playerCanvasPos);
             }
 
             Vector2 enemyScreen = RectTransformUtility.WorldToScreenPoint(cam, enemyHeadWorld);
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(panelRect, enemyScreen, uiCam, out Vector2 enemyCanvasPos))
             {
-                enemyCanvasPos.x = Mathf.Clamp(enemyCanvasPos.x, 450f, 740f);
-                enemyCanvasPos.y = Mathf.Clamp(enemyCanvasPos.y + 42f, 55f, 210f);
+                enemyCanvasPos.x = Mathf.Clamp(enemyCanvasPos.x, minSepFromCenter, maxBoundX);
+                enemyCanvasPos.y = Mathf.Clamp(enemyCanvasPos.y + 42f, minY, Mathf.Min(230f, maxY));
                 SetHealthGroupPosition(false, enemyCanvasPos);
             }
         }
@@ -497,17 +680,17 @@ namespace DigitDuelist
 
         private void AutoFindMissingReferences()
         {
-            // Find choice buttons if unassigned
+            // Find choice buttons if unassigned (works even when Gameplay_Panel starts inactive)
             for (int i = 0; i < 4; i++)
             {
                 if (choiceButtons[i] == null)
                 {
-                    GameObject btnGo = GameObject.Find($"Btn_Choice_{i}");
-                    if (btnGo != null)
+                    Button foundBtn = FindButtonRecursively($"Btn_Choice_{i}");
+                    if (foundBtn != null)
                     {
-                        choiceButtons[i] = btnGo.GetComponent<Button>();
-                        choiceButtonTexts[i] = btnGo.GetComponentInChildren<TextMeshProUGUI>();
-                        choiceButtonBackgrounds[i] = btnGo.GetComponent<Image>();
+                        choiceButtons[i] = foundBtn;
+                        choiceButtonTexts[i] = foundBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+                        choiceButtonBackgrounds[i] = foundBtn.GetComponent<Image>();
                     }
                 }
 
@@ -520,14 +703,15 @@ namespace DigitDuelist
 
         private void EnsureHUDExitButton()
         {
-            GameObject exitBtnGo = GameObject.Find("Btn_HUD_Exit");
+            Button existingExitBtn = FindButtonRecursively("Btn_HUD_Exit");
+            GameObject exitBtnGo = existingExitBtn != null ? existingExitBtn.gameObject : null;
             if (exitBtnGo == null)
             {
-                GameObject pauseBtnGo = GameObject.Find("Btn_HUD_Pause");
-                Transform parent = pauseBtnGo != null ? pauseBtnGo.transform.parent : null;
+                Button pauseBtn = FindButtonRecursively("Btn_HUD_Pause");
+                Transform parent = pauseBtn != null ? pauseBtn.transform.parent : null;
                 if (parent == null)
                 {
-                    GameObject gameplayPanel = GameObject.Find("Gameplay_Panel");
+                    GameObject gameplayPanel = FindScenePanel("Gameplay_Panel");
                     if (gameplayPanel != null) parent = gameplayPanel.transform;
                 }
 
@@ -537,11 +721,17 @@ namespace DigitDuelist
                     exitBtnGo.transform.SetParent(parent, false);
 
                     RectTransform rt = exitBtnGo.GetComponent<RectTransform>();
-                    rt.anchoredPosition = new Vector2(620, 480);
-                    rt.sizeDelta = new Vector2(160, 50);
+                    rt.anchorMin = new Vector2(1f, 1f);
+                    rt.anchorMax = new Vector2(1f, 1f);
+                    rt.pivot = new Vector2(1f, 1f);
+                    rt.anchoredPosition = new Vector2(-194f, -18f);
+                    rt.sizeDelta = new Vector2(142f, 54f);
 
                     Image img = exitBtnGo.AddComponent<Image>();
-                    img.color = new Color(0.72f, 0.22f, 0.22f);
+                    img.sprite = SettingsUIThemeBuilder.WoodCrimsonPlankSprite;
+                    img.type = Image.Type.Sliced;
+                    img.color = Color.white;
+                    img.raycastTarget = true;
 
                     Button btn = exitBtnGo.AddComponent<Button>();
                     btn.onClick.AddListener(() =>
@@ -555,11 +745,12 @@ namespace DigitDuelist
                     RectTransform lblRt = lbl.GetComponent<RectTransform>();
                     lblRt.anchorMin = Vector2.zero;
                     lblRt.anchorMax = Vector2.one;
-                    lblRt.sizeDelta = Vector2.zero;
+                    lblRt.offsetMin = new Vector2(36f, 0f);
+                    lblRt.offsetMax = new Vector2(-10f, 0f);
 
                     TextMeshProUGUI tmp = lbl.AddComponent<TextMeshProUGUI>();
-                    tmp.text = "🚪 EXIT";
-                    tmp.fontSize = 22;
+                    tmp.text = "EXIT";
+                    tmp.fontSize = 20f;
                     tmp.fontStyle = FontStyles.Bold;
                     tmp.alignment = TextAlignmentOptions.Center;
                     tmp.color = Color.white;
@@ -738,11 +929,11 @@ namespace DigitDuelist
         {
             if (questionText != null)
             {
-                questionText.text = question.questionText;
+                SyncTextWithShadow(questionText, questionTextShadow, question.questionText);
                 TriggerQuestionPop();
             }
 
-            // Reset button states and update choice texts
+            // Reset button states and update choice texts with notched wood tiles
             for (int i = 0; i < choiceButtons.Length; i++)
             {
                 if (choiceButtons[i] != null)
@@ -753,6 +944,8 @@ namespace DigitDuelist
 
                 if (choiceButtonBackgrounds != null && i < choiceButtonBackgrounds.Length && choiceButtonBackgrounds[i] != null)
                 {
+                    choiceButtonBackgrounds[i].sprite = SettingsUIThemeBuilder.WoodAnswerTileSprite;
+                    choiceButtonBackgrounds[i].type = Image.Type.Sliced;
                     choiceButtonBackgrounds[i].color = defaultButtonColor;
                 }
 
@@ -760,7 +953,9 @@ namespace DigitDuelist
                 {
                     if (question.choices != null && i < question.choices.Length)
                     {
-                        choiceButtonTexts[i].text = question.choices[i].ToString();
+                        string valText = question.choices[i].ToString();
+                        TextMeshProUGUI shadow = i < choiceButtonTextShadows.Length ? choiceButtonTextShadows[i] : null;
+                        SyncTextWithShadow(choiceButtonTexts[i], shadow, valText);
                         choiceButtonTexts[i].raycastTarget = false;
                     }
                 }
@@ -769,14 +964,14 @@ namespace DigitDuelist
             PlayerData data = gameManager != null ? gameManager.CurrentPlayerData : null;
             if (data != null)
             {
-                if (levelBadgeText != null) levelBadgeText.text = $"Level {data.currentLevel}";
-                if (modeBadgeText != null) modeBadgeText.text = $"Mode: {data.chosenMode}";
-                if (scoreText != null) scoreText.text = $"Score: {data.score:N0}";
+                if (levelBadgeText != null) SyncTextWithShadow(levelBadgeText, levelBadgeShadow, $"Level {data.currentLevel}");
+                if (modeBadgeText != null) SyncTextWithShadow(modeBadgeText, modeBadgeShadow, $"Mode: {data.chosenMode}");
+                if (scoreText != null) SyncTextWithShadow(scoreText, scoreTextShadow, $"Score: {data.score:N0}");
             }
 
             if (enemyNameText != null && duelController != null)
             {
-                enemyNameText.text = duelController.CurrentEnemyName;
+                SyncTextWithShadow(enemyNameText, enemyNameShadow, duelController.CurrentEnemyName);
             }
         }
 
@@ -790,6 +985,7 @@ namespace DigitDuelist
         private IEnumerator QuestionPopRoutine()
         {
             Transform t = questionText.transform;
+            Transform st = questionTextShadow != null ? questionTextShadow.transform : null;
             Vector3 baseScale = Vector3.one;
             float duration = 0.26f;
             float elapsed = 0f;
@@ -799,17 +995,20 @@ namespace DigitDuelist
                 elapsed += Time.deltaTime;
                 float progress = elapsed / duration;
                 float s = 1f + Mathf.Sin(progress * Mathf.PI) * 0.18f;
-                t.localScale = baseScale * s;
+                Vector3 scaled = baseScale * s;
+                t.localScale = scaled;
+                if (st != null) st.localScale = scaled;
                 yield return null;
             }
 
             t.localScale = baseScale;
+            if (st != null) st.localScale = baseScale;
             questionPopCoroutine = null;
         }
 
         private void HandleAnswerFeedback(bool isCorrect, int correctAnswer)
         {
-            // Highlight buttons with spring bounce and shake animations
+            // Highlight buttons with emerald/crimson wood tiles plus spring bounce and shake animations
             for (int i = 0; i < choiceButtons.Length; i++)
             {
                 if (choiceButtons[i] != null)
@@ -826,12 +1025,16 @@ namespace DigitDuelist
                     {
                         if (choiceButtonBackgrounds != null && i < choiceButtonBackgrounds.Length && choiceButtonBackgrounds[i] != null)
                         {
+                            choiceButtonBackgrounds[i].sprite = SettingsUIThemeBuilder.WoodAnswerCorrectSprite;
+                            choiceButtonBackgrounds[i].type = Image.Type.Sliced;
                             choiceButtonBackgrounds[i].color = correctButtonColor;
                         }
                         if (rt != null) StartCoroutine(ButtonBounceRoutine(rt));
                     }
                     else if (!isCorrect && choiceButtonBackgrounds != null && i < choiceButtonBackgrounds.Length && choiceButtonBackgrounds[i] != null)
                     {
+                        choiceButtonBackgrounds[i].sprite = SettingsUIThemeBuilder.WoodAnswerWrongSprite;
+                        choiceButtonBackgrounds[i].type = Image.Type.Sliced;
                         choiceButtonBackgrounds[i].color = wrongButtonColor;
                         if (rt != null) StartCoroutine(ButtonShakeRoutine(rt));
                     }
@@ -842,7 +1045,7 @@ namespace DigitDuelist
         private IEnumerator ButtonBounceRoutine(RectTransform rt)
         {
             if (rt == null) yield break;
-            Vector3 baseScale = Vector3.one;
+            Vector3 baseScale = Vector3.one * currentChoiceLayoutScale;
             float duration = 0.28f;
             float elapsed = 0f;
 
@@ -894,7 +1097,7 @@ namespace DigitDuelist
 
             if (playerHealthText != null)
             {
-                playerHealthText.text = $"{current} / {max}";
+                SyncTextWithShadow(playerHealthText, playerHealthShadow, $"{current} / {max}");
             }
         }
 
@@ -908,7 +1111,7 @@ namespace DigitDuelist
 
             if (enemyHealthText != null)
             {
-                enemyHealthText.text = $"{current} / {max}";
+                SyncTextWithShadow(enemyHealthText, enemyHealthShadow, $"{current} / {max}");
             }
         }
 
@@ -925,7 +1128,8 @@ namespace DigitDuelist
         {
             if (streakText != null)
             {
-                streakText.text = streak > 1 ? $"🔥 Streak: x{streak}" : "";
+                string val = streak > 1 ? $"Streak: x{streak}" : "";
+                SyncTextWithShadow(streakText, streakTextShadow, val);
             }
         }
 
@@ -935,30 +1139,42 @@ namespace DigitDuelist
 
             PlayerData data = gameManager != null ? gameManager.CurrentPlayerData : null;
 
-            if (state == GameState.LevelComplete)
+            if (state == GameState.Gameplay)
             {
+                StyleGameplayHUD();
+            }
+            else if (state == GameState.Paused)
+            {
+                StylePausePanel();
+            }
+            else if (state == GameState.LevelComplete)
+            {
+                StylePostLevelPanel();
                 if (postLevelTitleText != null)
                 {
-                    postLevelTitleText.text = $"🌟 LEVEL {((data != null) ? data.currentLevel - 1 : 1)} COMPLETE! 🌟";
+                    postLevelTitleText.text = $"LEVEL {((data != null) ? data.currentLevel - 1 : 1)} COMPLETE!";
                 }
 
                 if (postLevelStatsText != null && data != null)
                 {
-                    postLevelStatsText.text = $"🏆 Score: <color=#FFD54F><b>{data.score:N0}</b></color>   |   ⚔️ Attack: <color=#4FC3F7><b>{data.attackPower}</b></color>\n💖 Health: <color=#81C784><b>{data.maxHealth}</b></color>   |   ⭐ XP to Next: <color=#BA68C8><b>{data.xp}/{data.xpToNextLevel}</b></color>";
+                    postLevelStatsText.text = $"Score: <b>{data.score:N0}</b>   |   Attack: <b>{data.attackPower}</b>\nHealth: <b>{data.maxHealth}</b>   |   XP: <b>{data.xp}/{data.xpToNextLevel}</b>";
                 }
             }
             else if (state == GameState.GameOver)
             {
+                StyleGameOverPanel();
                 if (gameOverScoreText != null && data != null)
                 {
-                    gameOverScoreText.text = $"🏆 FINAL SCORE\n<size=28><color=#FFD54F><b>{data.score:N0}</b></color></size>";
+                    gameOverScoreText.text = $"FINAL SCORE\n<size=28><b>{data.score:N0}</b></size>";
                 }
 
                 if (gameOverLevelText != null && data != null)
                 {
-                    gameOverLevelText.text = $"🛡️ PROGRESS\n<size=28><color=#4FC3F7><b>Level {data.currentLevel}</b></color></size>";
+                    gameOverLevelText.text = $"PROGRESS\n<size=28><b>Level {data.currentLevel}</b></size>";
                 }
             }
+
+            ApplyResponsiveLayoutsIfNeeded(force: true);
         }
 
         /// <summary>
@@ -968,6 +1184,7 @@ namespace DigitDuelist
         /// </summary>
         public void StyleAndPolishAllModalPanels()
         {
+            StyleGameplayHUD();
             StyleGameOverPanel();
             StylePostLevelPanel();
             StylePausePanel();
@@ -977,104 +1194,75 @@ namespace DigitDuelist
 
         private void StyleGameOverPanel()
         {
-            GameObject panelGo = GameObject.Find("GameOver_Panel");
-            if (panelGo == null && gameManager != null)
-            {
-                Transform t = transform.root.Find("DigitDuelist_Canvas/GameOver_Panel");
-                if (t != null) panelGo = t.gameObject;
-            }
+            GameObject panelGo = FindScenePanel("GameOver_Panel");
             if (panelGo == null) return;
 
-            // 1. Atmosphere Scrim (dimmed dark vignette behind the card so duel arena remains atmospheric)
-            Image bg = panelGo.GetComponent<Image>();
-            if (bg != null)
-            {
-                bg.color = new Color(0.04f, 0.05f, 0.09f, 0.82f);
-                bg.raycastTarget = true;
-            }
+            defeatModalCardRect = BuildUniformWoodenModalShell(
+                panelGo,
+                "DefeatModalCard",
+                new Vector2(580f, 540f),
+                "PRACTICE BREAK",
+                "TitleText",
+                out RectTransform titlePlaqueRt);
 
-            // 2. Center Modal Dialog Card Frame
-            RectTransform cardRt = GetOrCreateModalCard(panelGo.transform, "DefeatModalCard", new Vector2(620f, 520f),
-                new Color(0.78f, 0.26f, 0.26f, 0.92f), // Ruby border
-                new Color(0.10f, 0.13f, 0.20f, 0.98f)); // Dark slate body
-
-            // 3. Header Banner / Ribbon
-            RectTransform bannerRt = GetOrCreateSubElement(cardRt, "HeaderRibbon", new Vector2(0f, 205f), new Vector2(540f, 70f));
-            Image bannerImg = bannerRt.GetComponent<Image>() ?? bannerRt.gameObject.AddComponent<Image>();
-            bannerImg.color = new Color(0.72f, 0.18f, 0.22f, 1f);
-            bannerImg.raycastTarget = false;
-
-            // 4. Reparent or format TitleText ("PRACTICE BREAK")
-            Transform titleTrans = panelGo.transform.Find("TitleText") ?? cardRt.Find("TitleText");
-            if (titleTrans != null)
-            {
-                titleTrans.SetParent(cardRt, false);
-                RectTransform rt = titleTrans.GetComponent<RectTransform>();
-                rt.anchoredPosition = new Vector2(0f, 205f);
-                rt.sizeDelta = new Vector2(520f, 60f);
-
-                TextMeshProUGUI tmp = titleTrans.GetComponent<TextMeshProUGUI>();
-                if (tmp != null)
-                {
-                    tmp.text = "⚔️ PRACTICE BREAK ⚔️";
-                    tmp.fontSize = 32;
-                    tmp.fontStyle = FontStyles.Bold;
-                    tmp.alignment = TextAlignmentOptions.Center;
-                    tmp.color = Color.white;
-                    tmp.raycastTarget = false;
-                }
-            }
-
-            // 5. Subtitle / Encouragement
-            Transform subTrans = panelGo.transform.Find("SubtitleText") ?? cardRt.Find("SubtitleText");
+            Transform subTrans = FindChildRecursive(panelGo.transform, "SubtitleText");
             if (subTrans != null)
             {
-                subTrans.SetParent(cardRt, false);
+                subTrans.SetParent(defeatModalCardRect, false);
                 RectTransform rt = subTrans.GetComponent<RectTransform>();
-                rt.anchoredPosition = new Vector2(0f, 142f);
-                rt.sizeDelta = new Vector2(520f, 40f);
+                rt.anchoredPosition = new Vector2(0f, 168f);
+                rt.sizeDelta = new Vector2(510f, 44f);
 
                 TextMeshProUGUI tmp = subTrans.GetComponent<TextMeshProUGUI>();
                 if (tmp != null)
                 {
-                    tmp.text = "Great effort! Review your strategy and try again.";
-                    tmp.fontSize = 17;
+                    tmp.text = "Great effort! Review your math steps and try again.";
+                    tmp.fontSize = 19f;
+                    tmp.fontStyle = FontStyles.Bold;
                     tmp.alignment = TextAlignmentOptions.Center;
-                    tmp.color = new Color(0.85f, 0.90f, 0.98f, 0.88f);
                     tmp.raycastTarget = false;
+                    SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
                 }
             }
 
-            // 6. Stats Container (Battle Report Tray)
-            RectTransform statsTray = GetOrCreateSubElement(cardRt, "BattleReportTray", new Vector2(0f, 48f), new Vector2(520f, 112f));
+            // Recessed stats tray (#23140B wood slot)
+            RectTransform statsTray = GetOrCreateSubElement(defeatModalCardRect, "BattleReportTray", new Vector2(0f, 76f), new Vector2(500f, 114f));
             Image trayImg = statsTray.GetComponent<Image>() ?? statsTray.gameObject.AddComponent<Image>();
-            trayImg.color = new Color(0.06f, 0.08f, 0.13f, 0.92f);
+            trayImg.sprite = SettingsUIThemeBuilder.WoodenBarTroughSprite;
+            trayImg.type = Image.Type.Sliced;
+            trayImg.color = Color.white;
             trayImg.raycastTarget = false;
 
             if (gameOverScoreText != null)
             {
                 gameOverScoreText.transform.SetParent(statsTray, false);
-                gameOverScoreText.rectTransform.anchoredPosition = new Vector2(-130f, 0f);
-                gameOverScoreText.rectTransform.sizeDelta = new Vector2(230f, 85f);
-                gameOverScoreText.fontSize = 20;
+                gameOverScoreText.rectTransform.anchoredPosition = new Vector2(-120f, 0f);
+                gameOverScoreText.rectTransform.sizeDelta = new Vector2(220f, 88f);
+                gameOverScoreText.fontSize = 20f;
+                gameOverScoreText.fontStyle = FontStyles.Bold;
                 gameOverScoreText.alignment = TextAlignmentOptions.Center;
                 gameOverScoreText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(gameOverScoreText, Color.white, 0f);
             }
 
             if (gameOverLevelText != null)
             {
                 gameOverLevelText.transform.SetParent(statsTray, false);
-                gameOverLevelText.rectTransform.anchoredPosition = new Vector2(130f, 0f);
-                gameOverLevelText.rectTransform.sizeDelta = new Vector2(230f, 85f);
-                gameOverLevelText.fontSize = 20;
+                gameOverLevelText.rectTransform.anchoredPosition = new Vector2(120f, 0f);
+                gameOverLevelText.rectTransform.sizeDelta = new Vector2(220f, 88f);
+                gameOverLevelText.fontSize = 20f;
+                gameOverLevelText.fontStyle = FontStyles.Bold;
                 gameOverLevelText.alignment = TextAlignmentOptions.Center;
                 gameOverLevelText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(gameOverLevelText, Color.white, 0f);
             }
 
-            // 7. Educational Encouragement Tip Pill
-            RectTransform tipBox = GetOrCreateSubElement(cardRt, "EncouragementTipBox", new Vector2(0f, -32f), new Vector2(500f, 36f));
+            // Wooden tip strip
+            RectTransform tipBox = GetOrCreateSubElement(defeatModalCardRect, "EncouragementTipBox", new Vector2(0f, -12f), new Vector2(500f, 40f));
             Image tipImg = tipBox.GetComponent<Image>() ?? tipBox.gameObject.AddComponent<Image>();
-            tipImg.color = new Color(0.12f, 0.16f, 0.25f, 0.80f);
+            tipImg.sprite = SettingsUIThemeBuilder.PlankCardSprite;
+            tipImg.type = Image.Type.Sliced;
+            tipImg.color = Color.white;
             tipImg.raycastTarget = false;
 
             Transform tipTextTrans = tipBox.Find("TipText");
@@ -1086,282 +1274,788 @@ namespace DigitDuelist
                 RectTransform tRt = tipGo.GetComponent<RectTransform>();
                 tRt.anchorMin = Vector2.zero;
                 tRt.anchorMax = Vector2.one;
-                tRt.sizeDelta = Vector2.zero;
+                tRt.offsetMin = new Vector2(12f, 0f);
+                tRt.offsetMax = new Vector2(-12f, 0f);
                 tipTmp = tipGo.AddComponent<TextMeshProUGUI>();
             }
-            tipTmp.text = "💡 Tip: Accuracy beats speed—take your time to calculate!";
-            tipTmp.fontSize = 15;
+            tipTmp.text = "Tip: Accuracy beats speed — take your time!";
+            tipTmp.fontSize = 17f;
+            tipTmp.fontStyle = FontStyles.Bold;
             tipTmp.alignment = TextAlignmentOptions.Center;
-            tipTmp.color = new Color(1f, 0.86f, 0.48f, 0.95f);
             tipTmp.raycastTarget = false;
+            SettingsUIThemeBuilder.ApplyReadableFontStyle(tipTmp, Color.white, 0f);
 
-            // 8. Buttons
-            Transform retryTrans = panelGo.transform.Find("Btn_Retry") ?? cardRt.Find("Btn_Retry");
-            if (retryTrans != null)
+            Button retryBtn = FindButtonRecursively("Btn_Retry");
+            if (retryBtn != null)
             {
-                retryTrans.SetParent(cardRt, false);
-                RectTransform rRt = retryTrans.GetComponent<RectTransform>();
-                rRt.anchoredPosition = new Vector2(0f, -108f);
-                rRt.sizeDelta = new Vector2(380f, 56f);
-
-                Image rImg = retryTrans.GetComponent<Image>();
-                Button rBtn = retryTrans.GetComponent<Button>();
-                if (rImg != null && rBtn != null)
-                {
-                    rImg.color = new Color(0.92f, 0.55f, 0.12f, 1f); // Warm energetic amber-gold
-                    ColorBlock cb = rBtn.colors;
-                    cb.normalColor = Color.white;
-                    cb.highlightedColor = new Color(1.15f, 1.15f, 1.15f, 1f);
-                    cb.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
-                    rBtn.colors = cb;
-                }
-
-                TextMeshProUGUI rLbl = retryTrans.GetComponentInChildren<TextMeshProUGUI>();
-                if (rLbl != null)
-                {
-                    rLbl.text = "🔄 TRY AGAIN";
-                    rLbl.fontSize = 24;
-                    rLbl.fontStyle = FontStyles.Bold;
-                    rLbl.color = Color.white;
-                    rLbl.raycastTarget = false;
-                }
+                retryBtn.transform.SetParent(defeatModalCardRect, false);
+                RectTransform rRt = retryBtn.GetComponent<RectTransform>();
+                rRt.anchoredPosition = new Vector2(0f, -86f);
+                rRt.sizeDelta = new Vector2(390f, 62f);
+                StyleActionPlankButton(retryBtn, SettingsUIThemeBuilder.WoodResumePlankSprite, SettingsUIThemeBuilder.SettingIconType.Refresh, "TRY AGAIN", Color.white, 24f, 1.02f, 0.95f);
             }
 
-            Transform menuTrans = panelGo.transform.Find("Btn_GameOverMenu") ?? cardRt.Find("Btn_GameOverMenu");
-            if (menuTrans != null)
+            Button menuBtn = FindButtonRecursively("Btn_GameOverMenu");
+            if (menuBtn != null)
             {
-                menuTrans.SetParent(cardRt, false);
-                RectTransform mRt = menuTrans.GetComponent<RectTransform>();
-                mRt.anchoredPosition = new Vector2(0f, -180f);
-                mRt.sizeDelta = new Vector2(320f, 48f);
-
-                Image mImg = menuTrans.GetComponent<Image>();
-                Button mBtn = menuTrans.GetComponent<Button>();
-                if (mImg != null && mBtn != null)
-                {
-                    mImg.color = new Color(0.24f, 0.30f, 0.42f, 1f); // Sleek slate navy
-                    ColorBlock cb = mBtn.colors;
-                    cb.normalColor = Color.white;
-                    cb.highlightedColor = new Color(1.2f, 1.2f, 1.2f, 1f);
-                    cb.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
-                    mBtn.colors = cb;
-                }
-
-                TextMeshProUGUI mLbl = menuTrans.GetComponentInChildren<TextMeshProUGUI>();
-                if (mLbl != null)
-                {
-                    mLbl.text = "🏠 MAIN MENU";
-                    mLbl.fontSize = 20;
-                    mLbl.fontStyle = FontStyles.Bold;
-                    mLbl.color = Color.white;
-                    mLbl.raycastTarget = false;
-                }
+                menuBtn.transform.SetParent(defeatModalCardRect, false);
+                RectTransform mRt = menuBtn.GetComponent<RectTransform>();
+                mRt.anchoredPosition = new Vector2(0f, -162f);
+                mRt.sizeDelta = new Vector2(360f, 58f);
+                StyleActionPlankButton(menuBtn, SettingsUIThemeBuilder.RivetedWoodPlankSprite, SettingsUIThemeBuilder.SettingIconType.BackArrow, "MAIN MENU", Color.white, 22f, 1.02f, 0.95f);
             }
+
+            if (titlePlaqueRt != null) titlePlaqueRt.SetAsLastSibling();
         }
 
         private void StylePostLevelPanel()
         {
-            GameObject panelGo = GameObject.Find("PostLevel_Panel");
-            if (panelGo == null && gameManager != null)
-            {
-                Transform t = transform.root.Find("DigitDuelist_Canvas/PostLevel_Panel");
-                if (t != null) panelGo = t.gameObject;
-            }
+            GameObject panelGo = FindScenePanel("PostLevel_Panel");
             if (panelGo == null) return;
 
-            Image bg = panelGo.GetComponent<Image>();
-            if (bg != null)
-            {
-                bg.color = new Color(0.04f, 0.05f, 0.09f, 0.82f);
-                bg.raycastTarget = true;
-            }
+            victoryModalCardRect = BuildUniformWoodenModalShell(
+                panelGo,
+                "VictoryModalCard",
+                new Vector2(580f, 540f),
+                "VICTORY ACHIEVED!",
+                postLevelTitleText != null ? postLevelTitleText.gameObject.name : "TitleText",
+                out RectTransform titlePlaqueRt,
+                postLevelTitleText);
 
-            RectTransform cardRt = GetOrCreateModalCard(panelGo.transform, "VictoryModalCard", new Vector2(620f, 520f),
-                new Color(0.25f, 0.75f, 0.42f, 0.92f), // Emerald border
-                new Color(0.09f, 0.13f, 0.18f, 0.98f)); // Slate body
-
-            RectTransform bannerRt = GetOrCreateSubElement(cardRt, "HeaderRibbon", new Vector2(0f, 205f), new Vector2(540f, 70f));
-            Image bannerImg = bannerRt.GetComponent<Image>() ?? bannerRt.gameObject.AddComponent<Image>();
-            bannerImg.color = new Color(0.14f, 0.58f, 0.28f, 1f); // Vibrant emerald
-            bannerImg.raycastTarget = false;
-
-            if (postLevelTitleText != null)
-            {
-                postLevelTitleText.transform.SetParent(cardRt, false);
-                postLevelTitleText.rectTransform.anchoredPosition = new Vector2(0f, 205f);
-                postLevelTitleText.rectTransform.sizeDelta = new Vector2(520f, 60f);
-                postLevelTitleText.text = "🌟 VICTORY ACHIEVED! 🌟";
-                postLevelTitleText.fontSize = 32;
-                postLevelTitleText.fontStyle = FontStyles.Bold;
-                postLevelTitleText.alignment = TextAlignmentOptions.Center;
-                postLevelTitleText.color = Color.white;
-                postLevelTitleText.raycastTarget = false;
-            }
-
-            Transform subTrans = panelGo.transform.Find("SubtitleText") ?? cardRt.Find("SubtitleText");
+            Transform subTrans = FindChildRecursive(panelGo.transform, "SubtitleText");
             if (subTrans != null)
             {
-                subTrans.SetParent(cardRt, false);
+                subTrans.SetParent(victoryModalCardRect, false);
                 RectTransform rt = subTrans.GetComponent<RectTransform>();
-                rt.anchoredPosition = new Vector2(0f, 142f);
-                rt.sizeDelta = new Vector2(520f, 40f);
+                rt.anchoredPosition = new Vector2(0f, 166f);
+                rt.sizeDelta = new Vector2(510f, 44f);
                 TextMeshProUGUI tmp = subTrans.GetComponent<TextMeshProUGUI>();
                 if (tmp != null)
                 {
-                    tmp.text = "Brilliant mathematical calculation, Brave Knight!";
-                    tmp.fontSize = 17;
+                    tmp.text = "Brilliant calculation, Brave Knight!";
+                    tmp.fontSize = 19f;
+                    tmp.fontStyle = FontStyles.Bold;
                     tmp.alignment = TextAlignmentOptions.Center;
-                    tmp.color = new Color(0.85f, 0.95f, 0.90f, 0.88f);
                     tmp.raycastTarget = false;
+                    SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
                 }
             }
 
-            RectTransform statsTray = GetOrCreateSubElement(cardRt, "RewardsTray", new Vector2(0f, 48f), new Vector2(520f, 112f));
+            RectTransform statsTray = GetOrCreateSubElement(victoryModalCardRect, "RewardsTray", new Vector2(0f, 66f), new Vector2(500f, 128f));
             Image trayImg = statsTray.GetComponent<Image>() ?? statsTray.gameObject.AddComponent<Image>();
-            trayImg.color = new Color(0.06f, 0.08f, 0.13f, 0.92f);
+            trayImg.sprite = SettingsUIThemeBuilder.WoodenBarTroughSprite;
+            trayImg.type = Image.Type.Sliced;
+            trayImg.color = Color.white;
             trayImg.raycastTarget = false;
 
             if (postLevelStatsText != null)
             {
                 postLevelStatsText.transform.SetParent(statsTray, false);
                 postLevelStatsText.rectTransform.anchoredPosition = Vector2.zero;
-                postLevelStatsText.rectTransform.sizeDelta = new Vector2(500f, 95f);
-                postLevelStatsText.fontSize = 17;
+                postLevelStatsText.rectTransform.sizeDelta = new Vector2(472f, 108f);
+                postLevelStatsText.fontSize = 19f;
+                postLevelStatsText.fontStyle = FontStyles.Bold;
                 postLevelStatsText.alignment = TextAlignmentOptions.Center;
-                postLevelStatsText.color = Color.white;
                 postLevelStatsText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(postLevelStatsText, Color.white, 0f);
             }
 
-            Transform nextTrans = panelGo.transform.Find("Btn_NextLevel") ?? cardRt.Find("Btn_NextLevel");
-            if (nextTrans != null)
+            Button nextBtn = FindButtonRecursively("Btn_NextLevel");
+            if (nextBtn != null)
             {
-                nextTrans.SetParent(cardRt, false);
-                RectTransform nRt = nextTrans.GetComponent<RectTransform>();
-                nRt.anchoredPosition = new Vector2(0f, -108f);
-                nRt.sizeDelta = new Vector2(380f, 56f);
-
-                Image nImg = nextTrans.GetComponent<Image>();
-                Button nBtn = nextTrans.GetComponent<Button>();
-                if (nImg != null && nBtn != null)
-                {
-                    nImg.color = new Color(0.16f, 0.68f, 0.32f, 1f); // Vibrant emerald green
-                    ColorBlock cb = nBtn.colors;
-                    cb.normalColor = Color.white;
-                    cb.highlightedColor = new Color(1.15f, 1.15f, 1.15f, 1f);
-                    cb.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
-                    nBtn.colors = cb;
-                }
-
-                TextMeshProUGUI nLbl = nextTrans.GetComponentInChildren<TextMeshProUGUI>();
-                if (nLbl != null)
-                {
-                    nLbl.text = "PROCEED TO NEXT LEVEL ➔";
-                    nLbl.fontSize = 22;
-                    nLbl.fontStyle = FontStyles.Bold;
-                    nLbl.color = Color.white;
-                    nLbl.raycastTarget = false;
-                }
+                nextBtn.transform.SetParent(victoryModalCardRect, false);
+                RectTransform nRt = nextBtn.GetComponent<RectTransform>();
+                nRt.anchoredPosition = new Vector2(0f, -78f);
+                nRt.sizeDelta = new Vector2(400f, 62f);
+                StyleActionPlankButton(nextBtn, SettingsUIThemeBuilder.WoodFeltSavePlankSprite, SettingsUIThemeBuilder.SettingIconType.Sword, "NEXT LEVEL", Color.white, 24f, 1.02f, 0.95f);
             }
 
-            Transform postMenuTrans = panelGo.transform.Find("Btn_PostMenu") ?? cardRt.Find("Btn_PostMenu");
-            if (postMenuTrans != null)
+            Button postMenuBtn = FindButtonRecursively("Btn_PostMenu");
+            if (postMenuBtn != null)
             {
-                postMenuTrans.SetParent(cardRt, false);
-                RectTransform mRt = postMenuTrans.GetComponent<RectTransform>();
-                mRt.anchoredPosition = new Vector2(0f, -180f);
-                mRt.sizeDelta = new Vector2(320f, 48f);
-
-                Image mImg = postMenuTrans.GetComponent<Image>();
-                Button mBtn = postMenuTrans.GetComponent<Button>();
-                if (mImg != null && mBtn != null)
-                {
-                    mImg.color = new Color(0.24f, 0.30f, 0.42f, 1f);
-                    ColorBlock cb = mBtn.colors;
-                    cb.normalColor = Color.white;
-                    cb.highlightedColor = new Color(1.2f, 1.2f, 1.2f, 1f);
-                    cb.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
-                    mBtn.colors = cb;
-                }
-
-                TextMeshProUGUI mLbl = postMenuTrans.GetComponentInChildren<TextMeshProUGUI>();
-                if (mLbl != null)
-                {
-                    mLbl.text = "🏠 MAIN MENU";
-                    mLbl.fontSize = 20;
-                    mLbl.fontStyle = FontStyles.Bold;
-                    mLbl.color = Color.white;
-                    mLbl.raycastTarget = false;
-                }
+                postMenuBtn.transform.SetParent(victoryModalCardRect, false);
+                RectTransform mRt = postMenuBtn.GetComponent<RectTransform>();
+                mRt.anchoredPosition = new Vector2(0f, -156f);
+                mRt.sizeDelta = new Vector2(360f, 58f);
+                StyleActionPlankButton(postMenuBtn, SettingsUIThemeBuilder.RivetedWoodPlankSprite, SettingsUIThemeBuilder.SettingIconType.BackArrow, "MAIN MENU", Color.white, 22f, 1.02f, 0.95f);
             }
+
+            if (titlePlaqueRt != null) titlePlaqueRt.SetAsLastSibling();
         }
 
-        private void StylePausePanel()
+        private RectTransform BuildUniformWoodenModalShell(
+            GameObject panelGo,
+            string cardName,
+            Vector2 cardSize,
+            string headerText,
+            string existingTitleName,
+            out RectTransform headerPlaqueRt,
+            TextMeshProUGUI overrideTitleTmp = null)
         {
-            GameObject panelGo = GameObject.Find("PauseMenu_Panel");
-            if (panelGo == null && gameManager != null)
-            {
-                Transform t = transform.root.Find("DigitDuelist_Canvas/PauseMenu_Panel");
-                if (t != null) panelGo = t.gameObject;
-            }
-            if (panelGo == null) return;
-
             Image bg = panelGo.GetComponent<Image>();
             if (bg != null)
             {
-                bg.color = new Color(0.04f, 0.05f, 0.09f, 0.82f);
+                bg.sprite = null;
+                bg.color = SettingsUIThemeBuilder.PauseBackdropDimmer;
                 bg.raycastTarget = true;
             }
 
-            RectTransform cardRt = GetOrCreateModalCard(panelGo.transform, "PauseModalCard", new Vector2(560f, 460f),
-                new Color(0.35f, 0.45f, 0.65f, 0.90f),
-                new Color(0.09f, 0.12f, 0.18f, 0.98f));
+            RectTransform cardRt = GetOrCreateSubElement(panelGo.transform, cardName, Vector2.zero, cardSize);
+            cardRt.SetAsFirstSibling();
 
-            RectTransform bannerRt = GetOrCreateSubElement(cardRt, "HeaderRibbon", new Vector2(0f, 175f), new Vector2(480f, 65f));
-            Image bannerImg = bannerRt.GetComponent<Image>() ?? bannerRt.gameObject.AddComponent<Image>();
-            bannerImg.color = new Color(0.20f, 0.28f, 0.42f, 1f);
-            bannerImg.raycastTarget = false;
+            Image cardImg = cardRt.GetComponent<Image>() ?? cardRt.gameObject.AddComponent<Image>();
+            cardImg.sprite = SettingsUIThemeBuilder.OuterFrameSprite;
+            cardImg.type = Image.Type.Sliced;
+            cardImg.color = Color.white;
+            cardImg.raycastTarget = true;
 
-            Transform titleTrans = panelGo.transform.Find("TitleText") ?? cardRt.Find("TitleText");
+            EnsureDropShadowChild(cardRt, "ModalShadow", new Vector2(0f, -10f), new Vector2(28f, 28f), 0.65f);
+
+            RectTransform innerRt = GetOrCreateSubElement(cardRt, "InnerBody", Vector2.zero, Vector2.zero);
+            innerRt.anchorMin = Vector2.zero;
+            innerRt.anchorMax = Vector2.one;
+            innerRt.offsetMin = new Vector2(18f, 18f);
+            innerRt.offsetMax = new Vector2(-18f, -18f);
+            Image innerImg = innerRt.GetComponent<Image>() ?? innerRt.gameObject.AddComponent<Image>();
+            innerImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
+            innerImg.type = Image.Type.Sliced;
+            innerImg.color = Color.white;
+            innerImg.raycastTarget = false;
+
+            EnsureCornerRivets(cardRt, 22f, 22f, 13f);
+
+            float halfH = cardSize.y * 0.5f;
+            RectTransform feltStrip = GetOrCreateSubElement(cardRt, "FeltBottomAccent", new Vector2(0f, -halfH + 40f), new Vector2(cardSize.x - 42f, 34f));
+            Image feltImg = feltStrip.GetComponent<Image>() ?? feltStrip.gameObject.AddComponent<Image>();
+            feltImg.sprite = SettingsUIThemeBuilder.FeltFooterSprite;
+            feltImg.type = Image.Type.Sliced;
+            feltImg.color = Color.white;
+            feltImg.raycastTarget = false;
+
+            headerPlaqueRt = GetOrCreateSubElement(cardRt, "HeaderPlaque", new Vector2(0f, halfH - 10f), new Vector2(360f, 66f));
+            Image headerImg = headerPlaqueRt.GetComponent<Image>() ?? headerPlaqueRt.gameObject.AddComponent<Image>();
+            headerImg.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
+            headerImg.type = Image.Type.Sliced;
+            headerImg.color = Color.white;
+            headerImg.raycastTarget = false;
+            EnsureDropShadowChild(headerPlaqueRt, "HeaderShadow", new Vector2(0f, -4f), new Vector2(14f, 14f), 0.5f);
+            EnsureCornerRivets(headerPlaqueRt, 14f, 14f, 9.5f);
+
+            Transform titleTrans = overrideTitleTmp != null
+                ? overrideTitleTmp.transform
+                : FindChildRecursive(panelGo.transform, existingTitleName);
+
             if (titleTrans != null)
             {
-                titleTrans.SetParent(cardRt, false);
-                RectTransform rt = titleTrans.GetComponent<RectTransform>();
-                rt.anchoredPosition = new Vector2(0f, 175f);
-                rt.sizeDelta = new Vector2(460f, 55f);
+                titleTrans.SetParent(headerPlaqueRt, false);
+                RectTransform tRt = titleTrans.GetComponent<RectTransform>();
+                tRt.anchorMin = Vector2.zero;
+                tRt.anchorMax = Vector2.one;
+                tRt.offsetMin = new Vector2(18f, 4f);
+                tRt.offsetMax = new Vector2(-18f, -4f);
 
                 TextMeshProUGUI tmp = titleTrans.GetComponent<TextMeshProUGUI>();
                 if (tmp != null)
                 {
-                    tmp.text = "⏸ GAME PAUSED";
-                    tmp.fontSize = 30;
+                    tmp.text = headerText;
+                    tmp.fontSize = 29f;
                     tmp.fontStyle = FontStyles.Bold;
                     tmp.alignment = TextAlignmentOptions.Center;
-                    tmp.color = Color.white;
                     tmp.raycastTarget = false;
+                    SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
+                    EnsureAttachedShadowLabel(tmp, "Title_Shadow", new Vector2(0f, -2.5f));
+                    tmp.transform.SetAsLastSibling();
                 }
             }
+
+            return cardRt;
+        }
+
+        private void StyleGameplayHUD()
+        {
+            Transform gameplayPanel = playerHealthSlider != null ? playerHealthSlider.transform.parent : null;
+            if (gameplayPanel == null)
+            {
+                GameObject gpGo = FindScenePanel("Gameplay_Panel");
+                if (gpGo != null) gameplayPanel = gpGo.transform;
+            }
+            if (gameplayPanel == null) return;
+            gameplayPanelRect = gameplayPanel as RectTransform;
+
+            // 1. Top-Left Banner Plaque (Level + Mode)
+            topLeftHudPlaqueRect = GetOrCreateTopHudPlaque(
+                gameplayPanel,
+                "TopLeftHudPlaque",
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -18f),
+                new Vector2(262f, 84f));
+
+            StyleTopBadgeLabel(
+                levelBadgeText,
+                topLeftHudPlaqueRect,
+                new Vector2(0f, 15f),
+                new Vector2(224f, 32f),
+                Color.white,
+                25f,
+                ref levelBadgeShadow);
+
+            StyleTopBadgeLabel(
+                modeBadgeText,
+                topLeftHudPlaqueRect,
+                new Vector2(0f, -17f),
+                new Vector2(224f, 26f),
+                Color.white,
+                18.5f,
+                ref modeBadgeShadow);
+
+            // 2. Top-Center Score Plaque (+ Streak Ribbon underneath)
+            topCenterScorePlaqueRect = GetOrCreateTopHudPlaque(
+                gameplayPanel,
+                "TopCenterScorePlaque",
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -18f),
+                new Vector2(292f, 56f));
+
+            StyleTopBadgeLabel(
+                scoreText,
+                topCenterScorePlaqueRect,
+                Vector2.zero,
+                new Vector2(252f, 40f),
+                Color.white,
+                26f,
+                ref scoreTextShadow);
+
+            if (streakText != null)
+            {
+                RectTransform stRt = streakText.rectTransform;
+                stRt.anchorMin = new Vector2(0.5f, 1f);
+                stRt.anchorMax = new Vector2(0.5f, 1f);
+                stRt.pivot = new Vector2(0.5f, 1f);
+                stRt.anchoredPosition = new Vector2(0f, -82f);
+                stRt.sizeDelta = new Vector2(280f, 32f);
+                streakText.fontSize = 21f;
+                streakText.fontStyle = FontStyles.Bold;
+                streakText.alignment = TextAlignmentOptions.Center;
+                streakText.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(streakText, Color.white, 0f);
+                streakTextShadow = EnsureAttachedShadowLabel(streakText, "Streak_Shadow", new Vector2(0f, -2.2f));
+                UpdateStreakUI(duelController != null ? duelController.CurrentStreak : 0);
+            }
+
+            // 3. Top-Right PAUSE & EXIT wooden planks
+            hudPauseButton = FindButtonRecursively("Btn_HUD_Pause");
+            if (hudPauseButton != null)
+            {
+                RectTransform pRt = hudPauseButton.GetComponent<RectTransform>();
+                pRt.anchorMin = new Vector2(1f, 1f);
+                pRt.anchorMax = new Vector2(1f, 1f);
+                pRt.pivot = new Vector2(1f, 1f);
+                pRt.anchoredPosition = new Vector2(-24f, -18f);
+                pRt.sizeDelta = new Vector2(158f, 54f);
+                StyleActionPlankButton(
+                    hudPauseButton,
+                    SettingsUIThemeBuilder.RivetedWoodPlankSprite,
+                    SettingsUIThemeBuilder.SettingIconType.Pause,
+                    "PAUSE",
+                    SettingsUIThemeBuilder.HighContrastIvory,
+                    21f,
+                    1.03f,
+                    0.95f);
+            }
+
+            hudExitButton = FindButtonRecursively("Btn_HUD_Exit");
+            if (hudExitButton != null)
+            {
+                RectTransform eRt = hudExitButton.GetComponent<RectTransform>();
+                eRt.anchorMin = new Vector2(1f, 1f);
+                eRt.anchorMax = new Vector2(1f, 1f);
+                eRt.pivot = new Vector2(1f, 1f);
+                eRt.anchoredPosition = new Vector2(-194f, -18f);
+                eRt.sizeDelta = new Vector2(142f, 54f);
+                StyleActionPlankButton(
+                    hudExitButton,
+                    SettingsUIThemeBuilder.WoodCrimsonPlankSprite,
+                    SettingsUIThemeBuilder.SettingIconType.ExitDoor,
+                    "EXIT",
+                    SettingsUIThemeBuilder.HighContrastIvory,
+                    21f,
+                    1.03f,
+                    0.95f);
+            }
+
+            // 4. Turn Timer Bar inside wooden trough with brass end-caps
+            if (turnTimerSlider != null)
+            {
+                RectTransform timerRt = turnTimerSlider.GetComponent<RectTransform>();
+                timerRt.anchorMin = new Vector2(0.5f, 0.5f);
+                timerRt.anchorMax = new Vector2(0.5f, 0.5f);
+                timerRt.pivot = new Vector2(0.5f, 0.5f);
+                timerRt.anchoredPosition = new Vector2(0f, 142f);
+                timerRt.sizeDelta = new Vector2(580f, 24f);
+                StyleBarSlider(turnTimerSlider, SettingsUIThemeBuilder.TimerGoldFillSprite, true);
+            }
+
+            // 5. Equation Board (QuestionCard) — Heavy wood frame + recessed espresso interior + corner rivets
+            Transform qCardTrans = gameplayPanel.Find("QuestionCard") ?? (questionText != null ? questionText.transform.parent : null);
+            if (qCardTrans != null)
+            {
+                questionCardRect = qCardTrans.GetComponent<RectTransform>();
+                questionCardRect.anchorMin = new Vector2(0.5f, 0.5f);
+                questionCardRect.anchorMax = new Vector2(0.5f, 0.5f);
+                questionCardRect.pivot = new Vector2(0.5f, 0.5f);
+                questionCardRect.anchoredPosition = new Vector2(0f, 18f);
+                questionCardRect.sizeDelta = new Vector2(692f, 146f);
+
+                Image qCardImg = qCardTrans.GetComponent<Image>() ?? qCardTrans.gameObject.AddComponent<Image>();
+                qCardImg.sprite = SettingsUIThemeBuilder.OuterFrameSprite;
+                qCardImg.type = Image.Type.Sliced;
+                qCardImg.color = Color.white;
+                qCardImg.raycastTarget = false;
+
+                EnsureDropShadowChild(questionCardRect, "BoardShadow", new Vector2(0f, -6f), new Vector2(18f, 18f), 0.50f);
+
+                RectTransform interiorRt = GetOrCreateSubElement(questionCardRect, "QuestionBoard_Interior", Vector2.zero, Vector2.zero);
+                interiorRt.anchorMin = Vector2.zero;
+                interiorRt.anchorMax = Vector2.one;
+                interiorRt.offsetMin = new Vector2(14f, 14f);
+                interiorRt.offsetMax = new Vector2(-14f, -14f);
+                Image interiorImg = interiorRt.GetComponent<Image>() ?? interiorRt.gameObject.AddComponent<Image>();
+                interiorImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
+                interiorImg.type = Image.Type.Sliced;
+                interiorImg.color = Color.white;
+                interiorImg.raycastTarget = false;
+
+                EnsureCornerRivets(questionCardRect, 14f, 14f, 10f);
+
+                if (questionText != null)
+                {
+                    if (questionText.transform.parent != questionCardRect)
+                    {
+                        questionText.transform.SetParent(questionCardRect, false);
+                    }
+
+                    RectTransform qtRt = questionText.rectTransform;
+                    qtRt.anchorMin = Vector2.zero;
+                    qtRt.anchorMax = Vector2.one;
+                    qtRt.offsetMin = new Vector2(28f, 18f);
+                    qtRt.offsetMax = new Vector2(-28f, -18f);
+
+                    questionText.fontSize = 48f;
+                    questionText.fontStyle = FontStyles.Bold;
+                    questionText.alignment = TextAlignmentOptions.Center;
+                    questionText.raycastTarget = false;
+                    SettingsUIThemeBuilder.ApplyReadableFontStyle(questionText, Color.white, 0f);
+
+                    questionTextShadow = EnsureSiblingShadowLabel(questionText, "QuestionText_Shadow", new Vector2(0f, -3f));
+                    if (questionTextShadow != null) questionTextShadow.transform.SetAsLastSibling();
+                    questionText.transform.SetAsLastSibling();
+                }
+            }
+
+            // 6. 2x2 Answer Choice Tiles — keep as direct children of Gameplay_Panel for BossChoiceFlipper!
+            for (int i = 0; i < choiceButtons.Length; i++)
+            {
+                Button btn = choiceButtons[i];
+                if (btn == null) continue;
+
+                RectTransform bRt = btn.GetComponent<RectTransform>();
+                bRt.sizeDelta = new Vector2(296f, 68f);
+
+                Image bgImg = (choiceButtonBackgrounds != null && i < choiceButtonBackgrounds.Length && choiceButtonBackgrounds[i] != null)
+                    ? choiceButtonBackgrounds[i]
+                    : btn.GetComponent<Image>();
+
+                if (bgImg != null)
+                {
+                    bgImg.sprite = SettingsUIThemeBuilder.WoodAnswerTileSprite;
+                    bgImg.type = Image.Type.Sliced;
+                    bgImg.color = defaultButtonColor;
+                    bgImg.raycastTarget = true;
+                }
+
+                btn.transition = Selectable.Transition.None;
+                TactileButtonFeedback feedback = btn.GetComponent<TactileButtonFeedback>() ?? btn.gameObject.AddComponent<TactileButtonFeedback>();
+                feedback.Configure(1.03f, 0.95f);
+
+                EnsureDropShadowChild(bRt, "TileShadow", new Vector2(0f, -4f), new Vector2(10f, 10f), 0.42f);
+
+                if (choiceButtonTexts != null && i < choiceButtonTexts.Length && choiceButtonTexts[i] != null)
+                {
+                    TextMeshProUGUI numTmp = choiceButtonTexts[i];
+                    numTmp.fontSize = 34f;
+                    numTmp.fontStyle = FontStyles.Bold;
+                    numTmp.alignment = TextAlignmentOptions.Center;
+                    numTmp.raycastTarget = false;
+                    SettingsUIThemeBuilder.ApplyReadableFontStyle(numTmp, Color.white, 0f);
+
+                    TextMeshProUGUI numShadow = EnsureAttachedShadowLabel(numTmp, "Choice_Shadow", new Vector2(0f, -2.5f));
+                    choiceButtonTextShadows[i] = numShadow;
+                    numTmp.transform.SetAsLastSibling();
+                }
+            }
+
+            ApplyResponsiveLayoutsIfNeeded(force: true);
+        }
+
+        private RectTransform GetOrCreateTopHudPlaque(
+            Transform parent,
+            string plaqueName,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 anchoredPos,
+            Vector2 size)
+        {
+            RectTransform rt = GetOrCreateSubElement(parent, plaqueName, anchoredPos, size);
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = new Vector2(anchorMin.x, anchorMax.y);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            Image img = rt.GetComponent<Image>() ?? rt.gameObject.AddComponent<Image>();
+            img.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
+            img.type = Image.Type.Sliced;
+            img.color = Color.white;
+            img.raycastTarget = false;
+
+            EnsureDropShadowChild(rt, "PlaqueShadow", new Vector2(0f, -4f), new Vector2(12f, 12f), 0.45f);
+            EnsureCornerRivets(rt, 10f, 10f, 8.5f);
+            return rt;
+        }
+
+        private void StyleTopBadgeLabel(
+            TextMeshProUGUI label,
+            RectTransform targetPlaque,
+            Vector2 localPos,
+            Vector2 size,
+            Color textColor,
+            float fontSize,
+            ref TextMeshProUGUI shadowOut)
+        {
+            if (label == null || targetPlaque == null) return;
+
+            if (label.transform.parent != targetPlaque)
+            {
+                label.transform.SetParent(targetPlaque, false);
+            }
+
+            RectTransform rt = label.rectTransform;
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = localPos;
+            rt.sizeDelta = size;
+
+            label.fontSize = fontSize;
+            label.fontStyle = FontStyles.Bold;
+            label.alignment = TextAlignmentOptions.Center;
+            label.raycastTarget = false;
+            SettingsUIThemeBuilder.ApplyReadableFontStyle(label, Color.white, 0f);
+
+            shadowOut = EnsureAttachedShadowLabel(label, "Badge_Shadow", new Vector2(0f, -2.2f));
+            label.transform.SetAsLastSibling();
+        }
+
+        private void StyleBarSlider(Slider slider, Sprite fillSprite, bool addBrassEndCaps)
+        {
+            if (slider == null) return;
+
+            Transform bgTrans = slider.transform.Find("Background");
+            if (bgTrans != null)
+            {
+                Image bgImg = bgTrans.GetComponent<Image>();
+                if (bgImg != null)
+                {
+                    bgImg.sprite = SettingsUIThemeBuilder.WoodenBarTroughSprite;
+                    bgImg.type = Image.Type.Sliced;
+                    bgImg.color = Color.white;
+                    bgImg.raycastTarget = false;
+                }
+            }
+
+            Transform fillArea = slider.transform.Find("Fill Area");
+            if (fillArea != null)
+            {
+                RectTransform faRt = fillArea.GetComponent<RectTransform>();
+                if (faRt != null)
+                {
+                    faRt.anchorMin = Vector2.zero;
+                    faRt.anchorMax = Vector2.one;
+                    faRt.offsetMin = new Vector2(4f, 4f);
+                    faRt.offsetMax = new Vector2(-4f, -4f);
+                }
+            }
+
+            if (slider.fillRect != null)
+            {
+                RectTransform fillRt = slider.fillRect;
+                fillRt.offsetMin = Vector2.zero;
+                fillRt.offsetMax = Vector2.zero;
+                Image fillImg = fillRt.GetComponent<Image>();
+                if (fillImg != null)
+                {
+                    fillImg.sprite = fillSprite;
+                    fillImg.type = Image.Type.Sliced;
+                    fillImg.color = Color.white;
+                    fillImg.raycastTarget = false;
+                }
+            }
+
+            if (addBrassEndCaps)
+            {
+                RectTransform sRt = slider.GetComponent<RectTransform>();
+                EnsureBrassEndCap(sRt, "CapLeft", new Vector2(0f, 0.5f), new Vector2(-3f, 0f));
+                EnsureBrassEndCap(sRt, "CapRight", new Vector2(1f, 0.5f), new Vector2(3f, 0f));
+            }
+        }
+
+        private void EnsureBrassEndCap(RectTransform parent, string capName, Vector2 anchor, Vector2 offset)
+        {
+            RectTransform rt = GetOrCreateSubElement(parent, capName, offset, new Vector2(14f, 14f));
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = offset;
+            rt.sizeDelta = new Vector2(14f, 14f);
+
+            Image img = rt.GetComponent<Image>() ?? rt.gameObject.AddComponent<Image>();
+            img.sprite = SettingsUIThemeBuilder.RivetSprite;
+            img.color = Color.white;
+            img.raycastTarget = false;
+            rt.SetAsLastSibling();
+        }
+
+        private void StyleActionPlankButton(
+            Button btn,
+            Sprite plankSprite,
+            SettingsUIThemeBuilder.SettingIconType? iconType,
+            string labelText,
+            Color textColor,
+            float fontSize,
+            float hoverScale,
+            float pressScale)
+        {
+            if (btn == null) return;
+
+            Image bg = btn.GetComponent<Image>() ?? btn.gameObject.AddComponent<Image>();
+            bg.sprite = plankSprite;
+            bg.type = Image.Type.Sliced;
+            bg.color = Color.white;
+            bg.raycastTarget = true;
+
+            btn.transition = Selectable.Transition.None;
+            TactileButtonFeedback feedback = btn.GetComponent<TactileButtonFeedback>() ?? btn.gameObject.AddComponent<TactileButtonFeedback>();
+            feedback.Configure(hoverScale, pressScale);
+
+            EnsureDropShadowChild(btn.GetComponent<RectTransform>(), "PlankShadow", new Vector2(0f, -4f), new Vector2(12f, 12f), 0.45f);
+
+            if (iconType.HasValue)
+            {
+                RectTransform iconRt = GetOrCreateSubElement(btn.transform, "Icon", new Vector2(26f, 0f), new Vector2(24f, 24f));
+                iconRt.anchorMin = new Vector2(0f, 0.5f);
+                iconRt.anchorMax = new Vector2(0f, 0.5f);
+                iconRt.pivot = new Vector2(0.5f, 0.5f);
+                iconRt.anchoredPosition = new Vector2(26f, 0f);
+                iconRt.sizeDelta = new Vector2(24f, 24f);
+
+                Image iconImg = iconRt.GetComponent<Image>() ?? iconRt.gameObject.AddComponent<Image>();
+                iconImg.sprite = SettingsUIThemeBuilder.GetIconSprite(iconType.Value);
+                iconImg.preserveAspect = true;
+                iconImg.color = Color.white;
+                iconImg.raycastTarget = false;
+            }
+            else
+            {
+                Transform oldIcon = btn.transform.Find("Icon");
+                if (oldIcon != null) oldIcon.gameObject.SetActive(false);
+            }
+
+            TextMeshProUGUI tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (tmp != null)
+            {
+                RectTransform lblRt = tmp.rectTransform;
+                lblRt.anchorMin = Vector2.zero;
+                lblRt.anchorMax = Vector2.one;
+                lblRt.offsetMin = iconType.HasValue ? new Vector2(40f, 0f) : new Vector2(12f, 0f);
+                lblRt.offsetMax = new Vector2(-12f, 0f);
+
+                tmp.text = labelText;
+                tmp.fontSize = fontSize;
+                tmp.fontStyle = FontStyles.Bold;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
+
+                EnsureAttachedShadowLabel(tmp, "Label_Shadow", new Vector2(0f, -2.5f));
+                tmp.transform.SetAsLastSibling();
+            }
+        }
+
+        private TextMeshProUGUI EnsureAttachedShadowLabel(TextMeshProUGUI mainTmp, string shadowName, Vector2 offset)
+        {
+            if (mainTmp == null) return null;
+
+            Transform existing = mainTmp.transform.Find(shadowName);
+            if (existing != null)
+            {
+                Destroy(existing.gameObject);
+            }
+            return null;
+        }
+
+        private TextMeshProUGUI EnsureSiblingShadowLabel(TextMeshProUGUI mainTmp, string shadowName, Vector2 offset)
+        {
+            if (mainTmp == null || mainTmp.transform.parent == null) return null;
+
+            Transform existing = mainTmp.transform.parent.Find(shadowName);
+            if (existing != null)
+            {
+                Destroy(existing.gameObject);
+            }
+            return null;
+        }
+
+        private void EnsureDropShadowChild(RectTransform parent, string childName, Vector2 offset, Vector2 extraSize, float alpha)
+        {
+            if (parent == null) return;
+            RectTransform rt = GetOrCreateSubElement(parent, childName, offset, Vector2.zero);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = new Vector2(-extraSize.x * 0.5f + offset.x, -extraSize.y * 0.5f + offset.y);
+            rt.offsetMax = new Vector2(extraSize.x * 0.5f + offset.x, extraSize.y * 0.5f + offset.y);
+
+            Image img = rt.GetComponent<Image>() ?? rt.gameObject.AddComponent<Image>();
+            img.sprite = SettingsUIThemeBuilder.SoftShadowSprite;
+            img.type = Image.Type.Sliced;
+            img.color = new Color(1f, 1f, 1f, alpha);
+            img.raycastTarget = false;
+            rt.SetAsFirstSibling();
+        }
+
+        private void EnsureCornerRivets(RectTransform parent, float insetX, float insetY, float diameter)
+        {
+            if (parent == null) return;
+            CreateOrPlaceRivet(parent, "Rivet_TL", new Vector2(0f, 1f), new Vector2(insetX, -insetY), diameter);
+            CreateOrPlaceRivet(parent, "Rivet_TR", new Vector2(1f, 1f), new Vector2(-insetX, -insetY), diameter);
+            CreateOrPlaceRivet(parent, "Rivet_BL", new Vector2(0f, 0f), new Vector2(insetX, insetY), diameter);
+            CreateOrPlaceRivet(parent, "Rivet_BR", new Vector2(1f, 0f), new Vector2(-insetX, insetY), diameter);
+        }
+
+        private void CreateOrPlaceRivet(RectTransform parent, string name, Vector2 anchor, Vector2 anchoredPos, float diameter)
+        {
+            RectTransform rt = GetOrCreateSubElement(parent, name, anchoredPos, new Vector2(diameter, diameter));
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = new Vector2(diameter, diameter);
+
+            Image img = rt.GetComponent<Image>() ?? rt.gameObject.AddComponent<Image>();
+            img.sprite = SettingsUIThemeBuilder.RivetSprite;
+            img.color = Color.white;
+            img.raycastTarget = false;
+            rt.SetAsLastSibling();
+        }
+
+        private static void SyncTextWithShadow(TextMeshProUGUI mainTmp, TextMeshProUGUI shadowTmp, string textValue)
+        {
+            if (mainTmp != null) mainTmp.text = textValue;
+            if (shadowTmp != null) shadowTmp.text = textValue;
+        }
+
+        private void StylePausePanel()
+        {
+            GameObject panelGo = FindScenePanel("PauseMenu_Panel");
+            if (panelGo == null) return;
+
+            pauseModalCardRect = BuildUniformWoodenModalShell(
+                panelGo,
+                "PauseModalCard",
+                new Vector2(510f, 520f),
+                "GAME PAUSED",
+                "TitleText",
+                out RectTransform headerRt);
+
+            // Stacked Pause Action Buttons inside PauseActionStack
+            RectTransform stackRt = GetOrCreateSubElement(pauseModalCardRect, "PauseActionStack", new Vector2(0f, -8f), new Vector2(400f, 340f));
+            VerticalLayoutGroup vlg = stackRt.GetComponent<VerticalLayoutGroup>() ?? stackRt.gameObject.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 16f;
+            vlg.childAlignment = TextAnchor.MiddleCenter;
+            vlg.childControlWidth = false;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = false;
+            vlg.childForceExpandHeight = false;
+
+            Button resumeBtn = FindButtonRecursively("Btn_Resume");
+            Button saveBtn = FindButtonRecursively("Btn_Save");
+            Button settingsBtn = FindButtonRecursively("Btn_PauseSettings");
+            Button quitBtn = FindButtonRecursively("Btn_QuitToMenu");
+
+            ConfigurePauseStackButton(
+                resumeBtn,
+                stackRt,
+                SettingsUIThemeBuilder.WoodResumePlankSprite,
+                null,
+                "RESUME",
+                Color.white);
+
+            ConfigurePauseStackButton(
+                saveBtn,
+                stackRt,
+                SettingsUIThemeBuilder.WoodFeltSavePlankSprite,
+                SettingsUIThemeBuilder.SettingIconType.Scroll,
+                "SAVE GAME",
+                SettingsUIThemeBuilder.HighContrastIvory);
+
+            ConfigurePauseStackButton(
+                settingsBtn,
+                stackRt,
+                SettingsUIThemeBuilder.RivetedWoodPlankSprite,
+                SettingsUIThemeBuilder.SettingIconType.Gear,
+                "SETTINGS",
+                SettingsUIThemeBuilder.HighContrastIvory);
+
+            ConfigurePauseStackButton(
+                quitBtn,
+                stackRt,
+                SettingsUIThemeBuilder.WoodCrimsonPlankSprite,
+                SettingsUIThemeBuilder.SettingIconType.ExitDoor,
+                "QUIT TO MENU",
+                SettingsUIThemeBuilder.HighContrastIvory);
+
+            if (headerRt != null) headerRt.SetAsLastSibling();
+        }
+
+        private void ConfigurePauseStackButton(
+            Button btn,
+            Transform stackParent,
+            Sprite sprite,
+            SettingsUIThemeBuilder.SettingIconType? iconType,
+            string labelText,
+            Color textColor)
+        {
+            if (btn == null) return;
+
+            if (btn.transform.parent != stackParent)
+            {
+                btn.transform.SetParent(stackParent, false);
+            }
+
+            RectTransform rt = btn.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(376f, 66f);
+
+            StyleActionPlankButton(btn, sprite, iconType, labelText, textColor, 25f, 1.02f, 0.95f);
+            btn.transform.SetAsLastSibling();
         }
 
         private void StyleSettingsPanel()
         {
-            GameObject panelGo = null;
-            if (gameManager != null && gameManager.SettingsPanel != null)
-            {
-                panelGo = gameManager.SettingsPanel;
-            }
-            if (panelGo == null)
-            {
-                panelGo = GameObject.Find("Settings_Panel");
-            }
-            if (panelGo == null)
-            {
-                Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                foreach (var c in canvases)
-                {
-                    Transform t = c.transform.Find("Settings_Panel");
-                    if (t != null) { panelGo = t.gameObject; break; }
-                }
-            }
+            GameObject panelGo = gameManager != null && gameManager.SettingsPanel != null
+                ? gameManager.SettingsPanel
+                : FindScenePanel("Settings_Panel");
             if (panelGo == null) return;
 
             SettingsMenuUI.EnsureInstance(panelGo);
@@ -1371,8 +2065,7 @@ namespace DigitDuelist
         {
             if (notificationContainer == null)
             {
-                GameObject nGo = GameObject.Find("Notification_Panel");
-                if (nGo != null) notificationContainer = nGo;
+                notificationContainer = FindScenePanel("Notification_Panel");
             }
 
             if (notificationContainer != null)
@@ -1383,28 +2076,169 @@ namespace DigitDuelist
                     rt.anchorMin = new Vector2(0.5f, 1f);
                     rt.anchorMax = new Vector2(0.5f, 1f);
                     rt.pivot = new Vector2(0.5f, 1f);
-                    rt.anchoredPosition = new Vector2(0f, -28f);
-                    rt.sizeDelta = new Vector2(380f, 48f);
+                    rt.anchoredPosition = new Vector2(0f, -122f);
+                    rt.sizeDelta = new Vector2(440f, 54f);
                 }
 
                 Image img = notificationContainer.GetComponent<Image>();
                 if (img != null)
                 {
-                    img.color = new Color(0.08f, 0.14f, 0.24f, 0.94f);
+                    img.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
+                    img.type = Image.Type.Sliced;
+                    img.color = Color.white;
                     img.raycastTarget = false;
+                }
+
+                if (rt != null)
+                {
+                    EnsureDropShadowChild(rt, "ToastShadow", new Vector2(0f, -4f), new Vector2(12f, 12f), 0.45f);
+                    EnsureCornerRivets(rt, 10f, 10f, 8f);
                 }
 
                 if (notificationText != null)
                 {
-                    notificationText.fontSize = 19;
+                    notificationText.fontSize = 20f;
                     notificationText.fontStyle = FontStyles.Bold;
                     notificationText.alignment = TextAlignmentOptions.Center;
-                    notificationText.color = new Color(0.4f, 0.85f, 1f);
                     notificationText.raycastTarget = false;
+                    SettingsUIThemeBuilder.ApplyReadableFontStyle(notificationText, Color.white, 0f);
+                    notificationShadow = EnsureAttachedShadowLabel(notificationText, "Toast_Shadow", new Vector2(0f, -2.2f));
+                    notificationText.transform.SetAsLastSibling();
                 }
 
                 notificationContainer.SetActive(false);
             }
+        }
+
+        private void ApplyResponsiveLayoutsIfNeeded(bool force)
+        {
+            RectTransform viewportRt = gameplayPanelRect;
+            if (viewportRt == null)
+            {
+                Canvas c = FindFirstObjectByType<Canvas>();
+                if (c != null) viewportRt = c.GetComponent<RectTransform>();
+            }
+            if (viewportRt == null) return;
+
+            Vector2 viewSize = viewportRt.rect.size;
+            Rect safeArea = Screen.safeArea;
+            if (!force && (viewSize - lastViewportSize).sqrMagnitude < 1f && safeArea == lastSafeArea)
+            {
+                return;
+            }
+            if (viewSize.x <= 1f || viewSize.y <= 1f) return;
+
+            lastViewportSize = viewSize;
+            lastSafeArea = safeArea;
+
+            // 1. Scale Pause / Victory / Defeat modal cards proportionally inside safe bounds
+            FitModalCard(pauseModalCardRect, new Vector2(510f, 520f), 26f);
+            FitModalCard(victoryModalCardRect, new Vector2(580f, 540f), 26f);
+            FitModalCard(defeatModalCardRect, new Vector2(580f, 540f), 26f);
+
+            // 2. Responsive Top HUD & Center Quiz Block on Gameplay_Panel
+            if (gameplayPanelRect != null)
+            {
+                SettingsUIThemeBuilder.GetCanvasSafePadding(gameplayPanelRect, out float safeLeft, out float safeRight, out float safeTop, out float safeBottom);
+
+                float usableTopW = Mathf.Max(260f, viewSize.x - safeLeft - safeRight);
+                bool stackScoreSecondRow = usableTopW < 920f;
+                float topScale = stackScoreSecondRow
+                    ? Mathf.Clamp(usableTopW / 720f, 0.56f, 0.96f)
+                    : Mathf.Clamp(usableTopW / 1100f, 0.78f, 1.0f);
+                Vector3 topVecScale = new Vector3(topScale, topScale, 1f);
+
+                if (topLeftHudPlaqueRect != null)
+                {
+                    topLeftHudPlaqueRect.localScale = topVecScale;
+                    topLeftHudPlaqueRect.anchoredPosition = new Vector2(18f + safeLeft, -14f - safeTop);
+                }
+
+                if (hudPauseButton != null)
+                {
+                    RectTransform pRt = hudPauseButton.GetComponent<RectTransform>();
+                    pRt.anchoredPosition = new Vector2(-18f - safeRight, -14f - safeTop);
+                    TactileButtonFeedback fb = hudPauseButton.GetComponent<TactileButtonFeedback>();
+                    if (fb != null) fb.SetBaseScale(topVecScale);
+                    else pRt.localScale = topVecScale;
+                }
+
+                if (hudExitButton != null)
+                {
+                    RectTransform eRt = hudExitButton.GetComponent<RectTransform>();
+                    eRt.anchoredPosition = new Vector2(-18f - safeRight - 170f * topScale, -14f - safeTop);
+                    TactileButtonFeedback fb = hudExitButton.GetComponent<TactileButtonFeedback>();
+                    if (fb != null) fb.SetBaseScale(topVecScale);
+                    else eRt.localScale = topVecScale;
+                }
+
+                float scoreY = stackScoreSecondRow ? (-14f - safeTop - 92f * topScale) : (-14f - safeTop);
+                if (topCenterScorePlaqueRect != null)
+                {
+                    topCenterScorePlaqueRect.localScale = topVecScale;
+                    topCenterScorePlaqueRect.anchoredPosition = new Vector2((safeLeft - safeRight) * 0.5f, scoreY);
+                }
+
+                if (streakText != null)
+                {
+                    streakText.rectTransform.localScale = topVecScale;
+                    streakText.rectTransform.anchoredPosition = new Vector2((safeLeft - safeRight) * 0.5f, scoreY - 62f * topScale);
+                }
+
+                if (notificationContainer != null)
+                {
+                    RectTransform toastRt = notificationContainer.GetComponent<RectTransform>();
+                    if (toastRt != null)
+                    {
+                        float toastScale = Mathf.Clamp(usableTopW / 520f, 0.65f, 1.0f);
+                        toastRt.localScale = new Vector3(toastScale, toastScale, 1f);
+                        toastRt.anchoredPosition = new Vector2((safeLeft - safeRight) * 0.5f, scoreY - 102f * topScale);
+                    }
+                }
+
+                // Scale & position Center Quiz Block (TimerBar + QuestionCard + 4 Answer Tiles)
+                float usableW = Mathf.Max(240f, viewSize.x - safeLeft - safeRight - 28f);
+                float usableH = Mathf.Max(280f, viewSize.y - safeTop - safeBottom);
+                currentChoiceLayoutScale = Mathf.Clamp(Mathf.Min(usableW / 720f, usableH / 860f), 0.52f, 1.0f);
+                currentChoiceYOffset = (viewSize.y > viewSize.x) ? -34f : 0f;
+
+                Vector3 centerScale = new Vector3(currentChoiceLayoutScale, currentChoiceLayoutScale, 1f);
+
+                if (questionCardRect != null)
+                {
+                    questionCardRect.localScale = centerScale;
+                    questionCardRect.anchoredPosition = new Vector2(0f, 18f * currentChoiceLayoutScale + currentChoiceYOffset);
+                }
+
+                if (turnTimerSlider != null)
+                {
+                    RectTransform timerRt = turnTimerSlider.GetComponent<RectTransform>();
+                    timerRt.localScale = centerScale;
+                    timerRt.anchoredPosition = new Vector2(0f, 142f * currentChoiceLayoutScale + currentChoiceYOffset);
+                }
+
+                for (int i = 0; i < choiceButtons.Length; i++)
+                {
+                    if (choiceButtons[i] == null) continue;
+                    TactileButtonFeedback fb = choiceButtons[i].GetComponent<TactileButtonFeedback>();
+                    if (fb != null) fb.SetBaseScale(centerScale);
+                    else choiceButtons[i].transform.localScale = centerScale;
+                }
+
+                BossChoiceFlipper flipper = BossChoiceFlipper.Instance ?? FindFirstObjectByType<BossChoiceFlipper>();
+                if (flipper != null)
+                {
+                    flipper.SetResponsiveLayout(currentChoiceLayoutScale, currentChoiceYOffset);
+                }
+            }
+        }
+
+        private static void FitModalCard(RectTransform cardRt, Vector2 baseSize, float topOverflow)
+        {
+            if (cardRt == null || cardRt.parent == null) return;
+            RectTransform parentPanelRt = cardRt.parent as RectTransform;
+            if (parentPanelRt == null) return;
+            SettingsUIThemeBuilder.FitModalToViewport(cardRt, parentPanelRt, baseSize, topOverflow, 14f, 0.36f);
         }
 
         private RectTransform GetOrCreateModalCard(Transform panelParent, string cardName, Vector2 size, Color borderColor, Color bodyColor)
@@ -1481,7 +2315,7 @@ namespace DigitDuelist
         {
             if (notificationContainer != null && notificationText != null)
             {
-                notificationText.text = message;
+                SyncTextWithShadow(notificationText, notificationShadow, message);
                 StopCoroutine(nameof(HideNotificationRoutine));
                 StartCoroutine(HideNotificationRoutine());
             }

@@ -54,8 +54,26 @@ namespace DigitDuelist
         private Coroutine activeSwapRoutine;
         private Coroutine activeDisruptionTimer;
         private bool isSwapping = false;
+        private float layoutScale = 1f;
+        private float layoutYOffset = 0f;
 
         public bool IsSwapping => isSwapping;
+
+        public Vector2 GetScaledSlotPosition(int slotIndex)
+        {
+            int idx = Mathf.Clamp(slotIndex, 0, SlotPositions.Length - 1);
+            return SlotPositions[idx] * layoutScale + new Vector2(0f, layoutYOffset);
+        }
+
+        public void SetResponsiveLayout(float scale, float yOffset)
+        {
+            layoutScale = Mathf.Clamp(scale, 0.45f, 1.0f);
+            layoutYOffset = yOffset;
+            if (!isSwapping)
+            {
+                SnapAllButtonsToSlots();
+            }
+        }
 
         private void Awake()
         {
@@ -247,18 +265,18 @@ namespace DigitDuelist
                 yield break;
             }
 
-            // Source and destination are strictly defined by SlotPositions
-            Vector2 startPosA = SlotPositions[slotA];
-            Vector2 targetPosA = SlotPositions[slotB];
+            // Source and destination are strictly defined by scaled SlotPositions
+            Vector2 startPosA = GetScaledSlotPosition(slotA);
+            Vector2 targetPosA = GetScaledSlotPosition(slotB);
 
-            Vector2 startPosB = SlotPositions[slotB];
-            Vector2 targetPosB = SlotPositions[slotA];
+            Vector2 startPosB = GetScaledSlotPosition(slotB);
+            Vector2 targetPosB = GetScaledSlotPosition(slotA);
 
-            Vector2 startPosC = SlotPositions[slotC];
-            Vector2 targetPosC = SlotPositions[slotD];
+            Vector2 startPosC = GetScaledSlotPosition(slotC);
+            Vector2 targetPosC = GetScaledSlotPosition(slotD);
 
-            Vector2 startPosD = SlotPositions[slotD];
-            Vector2 targetPosD = SlotPositions[slotC];
+            Vector2 startPosD = GetScaledSlotPosition(slotD);
+            Vector2 targetPosD = GetScaledSlotPosition(slotC);
 
             float elapsed = 0f;
             while (elapsed < swapDuration)
@@ -270,7 +288,7 @@ namespace DigitDuelist
                 float ease = 0.5f * (1f - Mathf.Cos(t * Mathf.PI));
 
                 // Parabolic Arc: leaps upward/downward
-                float arc = Mathf.Sin(t * Mathf.PI) * arcDisplacement;
+                float arc = Mathf.Sin(t * Mathf.PI) * arcDisplacement * layoutScale;
 
                 // Move Pair 1
                 rectA.anchoredPosition = Vector2.Lerp(startPosA, targetPosA, ease) + new Vector2(0f, arc);
@@ -281,7 +299,7 @@ namespace DigitDuelist
                 rectD.anchoredPosition = Vector2.Lerp(startPosD, targetPosD, ease) + new Vector2(0f, arc * 0.7f);
 
                 // Scale pulse on flip
-                float scale = Mathf.Lerp(1f, 0.90f, Mathf.Sin(t * Mathf.PI));
+                float scale = layoutScale * Mathf.Lerp(1f, 0.90f, Mathf.Sin(t * Mathf.PI));
                 rectA.localScale = Vector3.one * scale;
                 rectB.localScale = Vector3.one * scale;
                 rectC.localScale = Vector3.one * scale;
@@ -296,10 +314,11 @@ namespace DigitDuelist
             rectC.anchoredPosition = targetPosC;
             rectD.anchoredPosition = targetPosD;
 
-            rectA.localScale = Vector3.one;
-            rectB.localScale = Vector3.one;
-            rectC.localScale = Vector3.one;
-            rectD.localScale = Vector3.one;
+            Vector3 baseScale = Vector3.one * layoutScale;
+            rectA.localScale = baseScale;
+            rectB.localScale = baseScale;
+            rectC.localScale = baseScale;
+            rectD.localScale = baseScale;
 
             rectA.localRotation = Quaternion.identity;
             rectB.localRotation = Quaternion.identity;
@@ -322,28 +341,29 @@ namespace DigitDuelist
         {
             if (activeSwapSlotA >= 0 && activeSwapSlotB >= 0 && activeSwapSlotC >= 0 && activeSwapSlotD >= 0)
             {
+                Vector3 baseScale = Vector3.one * layoutScale;
                 if (activeSwapBtnA >= 0 && choiceButtonRects[activeSwapBtnA] != null)
                 {
-                    choiceButtonRects[activeSwapBtnA].anchoredPosition = SlotPositions[activeSwapSlotB];
-                    choiceButtonRects[activeSwapBtnA].localScale = Vector3.one;
+                    choiceButtonRects[activeSwapBtnA].anchoredPosition = GetScaledSlotPosition(activeSwapSlotB);
+                    choiceButtonRects[activeSwapBtnA].localScale = baseScale;
                     choiceButtonRects[activeSwapBtnA].localRotation = Quaternion.identity;
                 }
                 if (activeSwapBtnB >= 0 && choiceButtonRects[activeSwapBtnB] != null)
                 {
-                    choiceButtonRects[activeSwapBtnB].anchoredPosition = SlotPositions[activeSwapSlotA];
-                    choiceButtonRects[activeSwapBtnB].localScale = Vector3.one;
+                    choiceButtonRects[activeSwapBtnB].anchoredPosition = GetScaledSlotPosition(activeSwapSlotA);
+                    choiceButtonRects[activeSwapBtnB].localScale = baseScale;
                     choiceButtonRects[activeSwapBtnB].localRotation = Quaternion.identity;
                 }
                 if (activeSwapBtnC >= 0 && choiceButtonRects[activeSwapBtnC] != null)
                 {
-                    choiceButtonRects[activeSwapBtnC].anchoredPosition = SlotPositions[activeSwapSlotD];
-                    choiceButtonRects[activeSwapBtnC].localScale = Vector3.one;
+                    choiceButtonRects[activeSwapBtnC].anchoredPosition = GetScaledSlotPosition(activeSwapSlotD);
+                    choiceButtonRects[activeSwapBtnC].localScale = baseScale;
                     choiceButtonRects[activeSwapBtnC].localRotation = Quaternion.identity;
                 }
                 if (activeSwapBtnD >= 0 && choiceButtonRects[activeSwapBtnD] != null)
                 {
-                    choiceButtonRects[activeSwapBtnD].anchoredPosition = SlotPositions[activeSwapSlotC];
-                    choiceButtonRects[activeSwapBtnD].localScale = Vector3.one;
+                    choiceButtonRects[activeSwapBtnD].anchoredPosition = GetScaledSlotPosition(activeSwapSlotC);
+                    choiceButtonRects[activeSwapBtnD].localScale = baseScale;
                     choiceButtonRects[activeSwapBtnD].localRotation = Quaternion.identity;
                 }
 
@@ -385,13 +405,14 @@ namespace DigitDuelist
         public void SnapAllButtonsToSlots()
         {
             AutoFindButtonRects();
+            Vector3 baseScale = Vector3.one * layoutScale;
             for (int s = 0; s < 4; s++)
             {
                 int btnIdx = buttonAtSlot[s];
                 if (btnIdx >= 0 && btnIdx < 4 && choiceButtonRects[btnIdx] != null)
                 {
-                    choiceButtonRects[btnIdx].anchoredPosition = SlotPositions[s];
-                    choiceButtonRects[btnIdx].localScale = Vector3.one;
+                    choiceButtonRects[btnIdx].anchoredPosition = GetScaledSlotPosition(s);
+                    choiceButtonRects[btnIdx].localScale = baseScale;
                     choiceButtonRects[btnIdx].localRotation = Quaternion.identity;
                 }
             }
@@ -405,13 +426,14 @@ namespace DigitDuelist
             StopAllRunningCoroutines();
             AutoFindButtonRects();
 
+            Vector3 baseScale = Vector3.one * layoutScale;
             for (int i = 0; i < 4; i++)
             {
                 buttonAtSlot[i] = i;
                 if (choiceButtonRects[i] != null)
                 {
-                    choiceButtonRects[i].anchoredPosition = SlotPositions[i];
-                    choiceButtonRects[i].localScale = Vector3.one;
+                    choiceButtonRects[i].anchoredPosition = GetScaledSlotPosition(i);
+                    choiceButtonRects[i].localScale = baseScale;
                     choiceButtonRects[i].localRotation = Quaternion.identity;
                 }
             }

@@ -173,7 +173,7 @@ namespace DigitDuelist
                 if (t.text.Contains("DEFEAT") || t.text.Contains("FALLEN"))
                 {
                     t.text = "🌟 Practice Break!";
-                    t.color = new Color(0.35f, 0.85f, 1f);
+                    t.color = Color.white;
                 }
                 else if (t.text.Contains("Final Score") || t.text.Contains("Score:"))
                 {

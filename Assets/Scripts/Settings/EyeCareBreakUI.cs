@@ -190,7 +190,7 @@ namespace DigitDuelist
             subTmp.fontSize = 20;
             subTmp.fontStyle = FontStyles.Bold;
             subTmp.alignment = TextAlignmentOptions.Center;
-            subTmp.color = new Color(0.5f, 0.95f, 0.75f, 1f);
+            subTmp.color = Color.white;
             subTmp.raycastTarget = false;
 
             // 20-20-20 Rule Instruction
@@ -203,10 +203,10 @@ namespace DigitDuelist
             ruleRt.sizeDelta = new Vector2(610f, 55f);
 
             TextMeshProUGUI ruleTmp = ruleGo.AddComponent<TextMeshProUGUI>();
-            ruleTmp.text = "Look at something approximately <color=#FFE082><b>20 feet (6 meters) away</b></color>\nfor <color=#80D8FF><b>20 seconds</b></color>. Look out a window or across the room!";
+            ruleTmp.text = "Look at something approximately <b>20 feet (6 meters) away</b>\nfor <b>20 seconds</b>. Look out a window or across the room!";
             ruleTmp.fontSize = 18;
             ruleTmp.alignment = TextAlignmentOptions.Center;
-            ruleTmp.color = new Color(0.90f, 0.94f, 0.98f, 0.92f);
+            ruleTmp.color = Color.white;
             ruleTmp.raycastTarget = false;
 
             // 5. Timer Container & Circular/Bar Display
@@ -236,7 +236,7 @@ namespace DigitDuelist
             timerText.fontSize = 32;
             timerText.fontStyle = FontStyles.Bold;
             timerText.alignment = TextAlignmentOptions.Center;
-            timerText.color = new Color(0.40f, 0.85f, 1f, 1f);
+            timerText.color = Color.white;
             timerText.raycastTarget = false;
 
             // Progress Bar Background
@@ -280,7 +280,7 @@ namespace DigitDuelist
             tipText.text = "💡 <i>Tip: Blink softly, roll your eyes gently, and take a deep breath.</i>";
             tipText.fontSize = 16;
             tipText.alignment = TextAlignmentOptions.Center;
-            tipText.color = new Color(0.75f, 0.85f, 0.95f, 0.85f);
+            tipText.color = Color.white;
             tipText.raycastTarget = false;
 
             // 6. Action Buttons Container
@@ -320,7 +320,7 @@ namespace DigitDuelist
             continueButtonText.fontSize = 20;
             continueButtonText.fontStyle = FontStyles.Bold;
             continueButtonText.alignment = TextAlignmentOptions.Center;
-            continueButtonText.color = new Color(0.7f, 0.75f, 0.8f, 0.8f);
+            continueButtonText.color = Color.white;
             continueButtonText.raycastTarget = false;
 
             // Return to Main Menu Button (always enabled)
@@ -408,7 +408,7 @@ namespace DigitDuelist
                 int secondsInt = Mathf.CeilToInt(remaining);
                 if (timerText != null)
                 {
-                    timerText.text = $"Resting Eyes: <color=#FFE082><b>{secondsInt}s</b></color>";
+                    timerText.text = $"Resting Eyes: <b>{secondsInt}s</b>";
                 }
 
                 if (continueButtonText != null)
@@ -433,7 +433,7 @@ namespace DigitDuelist
 
             if (timerText != null)
             {
-                timerText.text = "🌟 <color=#81C784><b>EYES RESTED & READY!</b></color> 🌟";
+                timerText.text = "🌟 <b>EYES RESTED & READY!</b> 🌟";
             }
 
             if (tipText != null)

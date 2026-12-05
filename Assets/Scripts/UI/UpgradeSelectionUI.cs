@@ -103,7 +103,7 @@ namespace DigitDuelist
             titleTmp.fontSize = 50;
             titleTmp.alignment = TextAlignmentOptions.Center;
             titleTmp.fontStyle = FontStyles.Bold;
-            titleTmp.color = new Color(1f, 0.88f, 0.25f);
+            titleTmp.color = Color.white;
 
             // Subtitle
             GameObject subGo = new GameObject("SubtitleText", typeof(RectTransform));
@@ -115,7 +115,7 @@ namespace DigitDuelist
             subTmp.text = "Choose 1 Permanent Stat Buff for your hero:";
             subTmp.fontSize = 26;
             subTmp.alignment = TextAlignmentOptions.Center;
-            subTmp.color = new Color(0.8f, 0.92f, 1f);
+            subTmp.color = Color.white;
 
             Button[] optionBtns = new Button[3];
             TextMeshProUGUI[] optionTitles = new TextMeshProUGUI[3];
@@ -161,7 +161,7 @@ namespace DigitDuelist
                 cDescTmp.text = "Description";
                 cDescTmp.fontSize = 18;
                 cDescTmp.alignment = TextAlignmentOptions.Center;
-                cDescTmp.color = new Color(0.9f, 0.95f, 1f);
+                cDescTmp.color = Color.white;
                 optionDescs[i] = cDescTmp;
 
                 // Card Badge
@@ -175,7 +175,7 @@ namespace DigitDuelist
                 badgeTmp.fontSize = 28;
                 badgeTmp.fontStyle = FontStyles.Bold;
                 badgeTmp.alignment = TextAlignmentOptions.Center;
-                badgeTmp.color = new Color(1f, 0.95f, 0.3f);
+                badgeTmp.color = Color.white;
                 optionBadges[i] = badgeTmp;
 
                 // Select Button
