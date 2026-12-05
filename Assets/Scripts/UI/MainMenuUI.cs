@@ -140,26 +140,47 @@ namespace DigitDuelist
             contentContainer.anchoredPosition = Vector2.zero;
             contentContainer.sizeDelta = baseContentSize;
 
-            // Clean, plain white bold Title
+            // Exact pixel-art "DIGIT DUELIST" title logo matching the Loading Screen
             GameObject titleWrap = CreateUIGameObject("TitleWrapper", containerGo.transform);
             RectTransform titleRt = titleWrap.GetComponent<RectTransform>();
             titleRt.anchorMin = new Vector2(0.5f, 1f);
             titleRt.anchorMax = new Vector2(0.5f, 1f);
             titleRt.pivot = new Vector2(0.5f, 1f);
             titleRt.anchoredPosition = new Vector2(0f, -6f);
-            titleRt.sizeDelta = new Vector2(760f, 96f);
+            titleRt.sizeDelta = new Vector2(640f, 102f);
 
-            CreateOutlinedShadowedHeader(
-                titleWrap.transform,
-                "MainTitleLabel",
-                titleStr.ToUpperInvariant(),
-                68f,
-                Color.white,
-                Color.clear,
-                0f,
-                Vector2.zero,
-                letterSpacing: 0f
-            );
+            Sprite logoSprite = Resources.Load<Sprite>("UI/DigitDuelist_Logo");
+            if (logoSprite != null)
+            {
+                GameObject logoGo = CreateUIGameObject("MainTitleLogo", titleWrap.transform);
+                StretchFull(logoGo.GetComponent<RectTransform>());
+                Image logoImg = logoGo.AddComponent<Image>();
+                logoImg.sprite = logoSprite;
+                logoImg.preserveAspect = true;
+                logoImg.color = Color.white;
+                logoImg.raycastTarget = false;
+            }
+            else
+            {
+                Color titleGoldTop = SettingsUIThemeBuilder.Hex("#FFE45E");
+                Color titleAmberBottom = SettingsUIThemeBuilder.Hex("#E5921A");
+                Color titleOutlineBrown = SettingsUIThemeBuilder.Hex("#4A1C0A");
+                TMP_FontAsset titleFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/Oswald Bold SDF");
+
+                CreateOutlinedShadowedHeader(
+                    titleWrap.transform,
+                    "MainTitleLabel",
+                    titleStr.ToUpperInvariant(),
+                    74f,
+                    titleGoldTop,
+                    titleOutlineBrown,
+                    0.28f,
+                    new Vector2(0f, -5f),
+                    letterSpacing: 2.5f,
+                    bottomGradientColor: titleAmberBottom,
+                    fontAssetOverride: titleFont
+                );
+            }
 
             // Clean white Subtitle underneath
             GameObject subWrap = CreateUIGameObject("SubtitleWrapper", containerGo.transform);
@@ -250,26 +271,42 @@ namespace DigitDuelist
             contentContainer.anchoredPosition = Vector2.zero;
             contentContainer.sizeDelta = baseContentSize;
 
-            // Clean, plain white bold Top Header ("SELECT GAME MODE")
+            // Exact pixel-art "SELECT GAME MODE" title logo matching the Loading Screen & Main Menu logo
             GameObject titleWrap = CreateUIGameObject("ModeTitleWrapper", containerGo.transform);
             RectTransform titleRt = titleWrap.GetComponent<RectTransform>();
             titleRt.anchorMin = new Vector2(0.5f, 1f);
             titleRt.anchorMax = new Vector2(0.5f, 1f);
             titleRt.pivot = new Vector2(0.5f, 1f);
             titleRt.anchoredPosition = new Vector2(0f, -6f);
-            titleRt.sizeDelta = new Vector2(820f, 84f);
+            titleRt.sizeDelta = new Vector2(540f, 84f);
 
-            CreateOutlinedShadowedHeader(
-                titleWrap.transform,
-                "ModeTitleLabel",
-                titleStr.ToUpperInvariant(),
-                56f,
-                Color.white,
-                Color.clear,
-                0f,
-                Vector2.zero,
-                letterSpacing: 0f
-            );
+            Sprite modeLogoSprite = Resources.Load<Sprite>("UI/SelectGameMode_Logo");
+            if (modeLogoSprite != null)
+            {
+                GameObject logoGo = CreateUIGameObject("ModeTitleLogo", titleWrap.transform);
+                StretchFull(logoGo.GetComponent<RectTransform>());
+                Image logoImg = logoGo.AddComponent<Image>();
+                logoImg.sprite = modeLogoSprite;
+                logoImg.preserveAspect = true;
+                logoImg.color = Color.white;
+                logoImg.raycastTarget = false;
+            }
+            else
+            {
+                CreateOutlinedShadowedHeader(
+                    titleWrap.transform,
+                    "ModeTitleLabel",
+                    titleStr.ToUpperInvariant(),
+                    56f,
+                    SettingsUIThemeBuilder.Hex("#FFE45E"),
+                    SettingsUIThemeBuilder.Hex("#4A1C0A"),
+                    0.28f,
+                    new Vector2(0f, -5f),
+                    letterSpacing: 2.0f,
+                    bottomGradientColor: SettingsUIThemeBuilder.Hex("#E5921A"),
+                    fontAssetOverride: Resources.Load<TMP_FontAsset>("Fonts & Materials/Oswald Bold SDF")
+                );
+            }
 
             // Clean white helper text underneath
             GameObject subWrap = CreateUIGameObject("ModeSubtitleWrapper", containerGo.transform);
@@ -539,24 +576,74 @@ namespace DigitDuelist
             Color outlineColor,
             float outlineThickness,
             Vector2 shadowOffset,
-            float letterSpacing)
+            float letterSpacing,
+            Color? bottomGradientColor = null,
+            TMP_FontAsset fontAssetOverride = null)
         {
             Transform existingShadow = parent.Find($"{name}_Shadow");
             if (existingShadow != null) Destroy(existingShadow.gameObject);
+
+            if (shadowOffset.sqrMagnitude > 0.01f && outlineThickness > 0.001f)
+            {
+                GameObject shadowGo = CreateUIGameObject($"{name}_Shadow", parent);
+                RectTransform shRt = shadowGo.GetComponent<RectTransform>();
+                StretchFull(shRt);
+                shRt.anchoredPosition = shadowOffset;
+
+                TextMeshProUGUI shTmp = shadowGo.AddComponent<TextMeshProUGUI>();
+                if (fontAssetOverride != null) shTmp.font = fontAssetOverride;
+                shTmp.text = text;
+                shTmp.fontSize = fontSize;
+                shTmp.fontStyle = FontStyles.Bold;
+                shTmp.color = new Color(36f / 255f, 11f / 255f, 4f / 255f, 0.92f);
+                shTmp.alignment = TextAlignmentOptions.Center;
+                shTmp.characterSpacing = letterSpacing;
+                shTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                shTmp.extraPadding = true;
+                shTmp.raycastTarget = false;
+            }
 
             GameObject mainGo = CreateUIGameObject(name, parent);
             RectTransform mainRt = mainGo.GetComponent<RectTransform>();
             StretchFull(mainRt);
 
             TextMeshProUGUI mainTmp = mainGo.AddComponent<TextMeshProUGUI>();
+            if (fontAssetOverride != null) mainTmp.font = fontAssetOverride;
             mainTmp.text = text;
             mainTmp.fontSize = fontSize;
             mainTmp.fontStyle = FontStyles.Bold;
             mainTmp.alignment = TextAlignmentOptions.Center;
             mainTmp.characterSpacing = letterSpacing;
             mainTmp.textWrappingMode = TextWrappingModes.NoWrap;
+            mainTmp.extraPadding = true;
             mainTmp.raycastTarget = false;
-            SettingsUIThemeBuilder.ApplyReadableFontStyle(mainTmp, Color.white, 0f);
+
+            if (outlineThickness > 0.001f && mainTmp.fontSharedMaterial != null)
+            {
+                mainTmp.color = Color.white;
+                if (bottomGradientColor.HasValue)
+                {
+                    mainTmp.enableVertexGradient = true;
+                    mainTmp.colorGradient = new VertexGradient(
+                        faceColor,
+                        faceColor,
+                        bottomGradientColor.Value,
+                        bottomGradientColor.Value
+                    );
+                }
+                else
+                {
+                    mainTmp.color = faceColor;
+                }
+
+                mainTmp.fontMaterial = new Material(mainTmp.fontSharedMaterial);
+                mainTmp.outlineColor = outlineColor;
+                mainTmp.outlineWidth = outlineThickness;
+            }
+            else
+            {
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(mainTmp, Color.white, 0f);
+            }
         }
 
         private static void CreateShadowedLabel(
