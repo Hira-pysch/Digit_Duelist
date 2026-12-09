@@ -862,8 +862,8 @@ namespace DigitDuelist
             BindButton("Btn_PauseSettings", () => gm?.OnSettingsButtonPressed(), ButtonActionType.OpenSettings);
             BindButton("Btn_QuitToMenu", () => gm?.OnPauseMenuQuitToMainMenuPressed(), ButtonActionType.QuitToMainMenuFromPause);
 
-            // Settings
-            BindButton("Btn_SettingsBack", () => gm?.CloseSettings(), ButtonActionType.CloseSettings);
+            // Settings (SettingsMenuUI dynamically builds its own Close button when opened)
+            BindButton("Btn_SettingsBack", () => gm?.CloseSettings(), ButtonActionType.CloseSettings, optional: true);
 
             // Level Complete & Game Over
             BindButton("Btn_NextLevel", () => gm?.OnProceedNextLevelPressed(), ButtonActionType.ProceedNextLevel);
@@ -871,28 +871,28 @@ namespace DigitDuelist
             BindButton("Btn_Retry", () => gm?.OnRetryLevelPressed(), ButtonActionType.RetryLevel);
             BindButton("Btn_GameOverMenu", () => gm?.OnGameOverReturnToMenuPressed(), ButtonActionType.GameOverToMainMenu);
 
-            // Kid-Friendly Spells & Mode Toggles
-            BindButton("Btn_ZenToggle", () => GameModeManager.Instance?.ToggleZenMode(), ButtonActionType.ToggleZenMode);
-            BindButton("Btn_Spell_Freeze", () => AssistSpellsController.Instance?.CastFreezeTime(), ButtonActionType.CastFreeze);
-            BindButton("Btn_Spell_5050", () => AssistSpellsController.Instance?.CastCrystalBall(), ButtonActionType.CastCrystalBall);
-            BindButton("Btn_Spell_Shield", () => AssistSpellsController.Instance?.CastBubbleShield(), ButtonActionType.CastBubbleShield);
+            // Optional Kid-Friendly Spells & Mode Toggles (present when Kids Edition HUD is added)
+            BindButton("Btn_ZenToggle", () => GameModeManager.Instance?.ToggleZenMode(), ButtonActionType.ToggleZenMode, optional: true);
+            BindButton("Btn_Spell_Freeze", () => AssistSpellsController.Instance?.CastFreezeTime(), ButtonActionType.CastFreeze, optional: true);
+            BindButton("Btn_Spell_5050", () => AssistSpellsController.Instance?.CastCrystalBall(), ButtonActionType.CastCrystalBall, optional: true);
+            BindButton("Btn_Spell_Shield", () => AssistSpellsController.Instance?.CastBubbleShield(), ButtonActionType.CastBubbleShield, optional: true);
 
-            BindButton("Btn_Preset_Novice", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Novice), ButtonActionType.SetPresetNovice);
-            BindButton("Btn_Preset_Adventurer", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Adventurer), ButtonActionType.SetPresetAdventurer);
-            BindButton("Btn_Preset_Master", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Master), ButtonActionType.SetPresetMaster);
+            BindButton("Btn_Preset_Novice", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Novice), ButtonActionType.SetPresetNovice, optional: true);
+            BindButton("Btn_Preset_Adventurer", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Adventurer), ButtonActionType.SetPresetAdventurer, optional: true);
+            BindButton("Btn_Preset_Master", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Master), ButtonActionType.SetPresetMaster, optional: true);
 
             // In-Game Exit with Save/Quit options
             BindButton("Btn_HUD_Exit", () =>
             {
                 InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
                 dialog.ShowDialog();
-            });
+            }, optional: true);
 
             // Re-sync spell button charge counts & interactable states after BindButton runs
             RefreshAllSpellChargeUI();
         }
 
-        private void BindButton(string buttonName, UnityEngine.Events.UnityAction action, ButtonActionType? actionType = null)
+        private void BindButton(string buttonName, UnityEngine.Events.UnityAction action, ButtonActionType? actionType = null, bool optional = false)
         {
             Button btn = FindButtonRecursively(buttonName);
             if (btn != null)
@@ -901,7 +901,8 @@ namespace DigitDuelist
                 // cannot leave a duplicate ExecuteAction listener attached alongside the direct binding.
                 if (actionType.HasValue)
                 {
-                    DigitDuelistButtonAction dba = btn.GetComponent<DigitDuelistButtonAction>() ?? btn.gameObject.AddComponent<DigitDuelistButtonAction>();
+                    DigitDuelistButtonAction dba = btn.GetComponent<DigitDuelistButtonAction>();
+                    if (dba == null) dba = btn.gameObject.AddComponent<DigitDuelistButtonAction>();
                     dba.ActionType = actionType.Value;
                 }
 
@@ -931,7 +932,7 @@ namespace DigitDuelist
 
                 Debug.Log($"[UIManager] Successfully bound click listener to '{buttonName}'.");
             }
-            else
+            else if (!optional)
             {
                 Debug.LogWarning($"[UIManager] Could not find button '{buttonName}' in any Canvas hierarchy (active or inactive).");
             }
@@ -1158,7 +1159,8 @@ namespace DigitDuelist
             if (playerHealthPlateRect == null) return;
 
             RectTransform stripRt = GetOrCreateSubElement(playerHealthPlateRect, "PlayerStatsStrip", new Vector2(0f, -58f), new Vector2(328f, 24f));
-            Image stripImg = stripRt.GetComponent<Image>() ?? stripRt.gameObject.AddComponent<Image>();
+            Image stripImg = stripRt.GetComponent<Image>();
+            if (stripImg == null) stripImg = stripRt.gameObject.AddComponent<Image>();
             stripImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
             stripImg.type = Image.Type.Sliced;
             stripImg.color = Color.white;
@@ -1213,7 +1215,8 @@ namespace DigitDuelist
 
         private void HookAssistSpellsController()
         {
-            AssistSpellsController spells = AssistSpellsController.Instance ?? FindAnyObjectByType<AssistSpellsController>();
+            AssistSpellsController spells = AssistSpellsController.Instance;
+            if (spells == null) spells = FindAnyObjectByType<AssistSpellsController>();
             if (spells == null) return;
 
             if (hookedAssistSpells != null && hookedAssistSpells != spells)
@@ -1260,7 +1263,9 @@ namespace DigitDuelist
 
         private void RefreshAllSpellChargeUI()
         {
-            AssistSpellsController spells = hookedAssistSpells ?? AssistSpellsController.Instance ?? FindAnyObjectByType<AssistSpellsController>();
+            AssistSpellsController spells = hookedAssistSpells;
+            if (spells == null) spells = AssistSpellsController.Instance;
+            if (spells == null) spells = FindAnyObjectByType<AssistSpellsController>();
             if (spells == null) return;
 
             UpdateSpellChargeUI(AssistSpellType.FreezeTime, spells.FreezeCharges);

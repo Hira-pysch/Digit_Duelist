@@ -156,10 +156,16 @@ namespace DigitDuelist
             hasPlayedEndingSfx = false;
 
             // Refill assist spell charges at the start of every duel
-            AssistSpellsController spells = AssistSpellsController.Instance ?? FindAnyObjectByType<AssistSpellsController>();
+            AssistSpellsController spells = AssistSpellsController.Instance;
+            if (spells == null) spells = FindAnyObjectByType<AssistSpellsController>();
             if (spells != null)
             {
                 spells.ResetCharges();
+            }
+
+            if (CombatFXController.Instance != null)
+            {
+                CombatFXController.Instance.ClearFloatingPopups();
             }
 
             if (KidAudioManager.Instance != null)
@@ -303,13 +309,11 @@ namespace DigitDuelist
                             }
 
                             CombatFXController.Instance.SpawnHitSparks(enemyPos + Vector3.up * 1f, isCrit ? new Color(1f, 0.88f, 0.2f) : new Color(0.3f, 0.85f, 1f), isCrit ? 22 : 14);
-
-                            string dmgText = isCrit ? $"CRITICAL! -{damage}" : $"-{damage}";
-                            CombatFXController.Instance.SpawnFloatingText(enemyPos, dmgText, isCrit ? new Color(1f, 0.85f, 0.2f) : new Color(1f, 0.35f, 0.35f), 5f, isCrit);
+                            CombatFXController.Instance.SpawnDamageIndicator(enemyPos, damage, isPlayerTarget: false, isCritical: isCrit);
 
                             if (currentStreak > 1)
                             {
-                                CombatFXController.Instance.SpawnFloatingText(playerPos + Vector3.up * 0.6f, $"🔥 STREAK x{currentStreak}!", new Color(1f, 0.6f, 0.1f), 4.2f);
+                                CombatFXController.Instance.SpawnFloatingText(playerPos + Vector3.up * 0.6f, $"STREAK x{currentStreak}!", new Color(1f, 0.72f, 0.2f), 4.2f);
                             }
                         }
                     });
@@ -318,6 +322,10 @@ namespace DigitDuelist
                 {
                     enemyCurrentHealth = Mathf.Max(0, enemyCurrentHealth - damage);
                     OnEnemyHealthChanged?.Invoke(enemyCurrentHealth, enemyMaxHealth);
+                    if (CombatFXController.Instance != null)
+                    {
+                        CombatFXController.Instance.SpawnDamageIndicator(enemyPos, damage, isPlayerTarget: false, isCritical: currentStreak >= 3);
+                    }
                 }
 
                 // Wait for animation to finish
@@ -409,6 +417,7 @@ namespace DigitDuelist
                         {
                             int playerDef = playerData != null ? playerData.defense : 0;
                             int netDamage = Mathf.Max(5, enemyAttackPower - playerDef);
+                            int blockedDamage = Mathf.Max(0, enemyAttackPower - netDamage);
                             bool tookDamage = false;
 
                             if (playerData != null)
@@ -431,12 +440,12 @@ namespace DigitDuelist
                             {
                                 CombatFXController.Instance.ShakeCamera(0.25f, 0.2f);
                                 CombatFXController.Instance.SpawnHitSparks(playerPos + Vector3.up * 1f, new Color(1f, 0.35f, 0.2f), 14);
-                                CombatFXController.Instance.SpawnFloatingText(playerPos, $"-{netDamage}", new Color(1f, 0.45f, 0.45f), 4.8f);
-
-                                if (playerDef > 0)
-                                {
-                                    CombatFXController.Instance.SpawnFloatingText(playerPos + Vector3.up * 0.7f, $"🛡️ -{playerDef} DEFENSE", new Color(0.35f, 0.75f, 1f), 3.8f);
-                                }
+                                CombatFXController.Instance.SpawnDamageIndicator(
+                                    playerPos,
+                                    netDamage,
+                                    isPlayerTarget: true,
+                                    isCritical: false,
+                                    blockedByDefense: blockedDamage);
                             }
                         },
                         onClashCallback: () =>
@@ -452,9 +461,20 @@ namespace DigitDuelist
                     {
                         int playerDef = playerData.defense;
                         int netDamage = Mathf.Max(5, enemyAttackPower - playerDef);
+                        int blockedDamage = Mathf.Max(0, enemyAttackPower - netDamage);
                         int previousHealth = playerData.playerHealth;
                         playerData.playerHealth = Mathf.Max(0, playerData.playerHealth - netDamage);
                         OnPlayerHealthChanged?.Invoke(playerData.playerHealth, playerData.maxHealth);
+
+                        if (CombatFXController.Instance != null)
+                        {
+                            CombatFXController.Instance.SpawnDamageIndicator(
+                                playerPos,
+                                netDamage,
+                                isPlayerTarget: true,
+                                isCritical: false,
+                                blockedByDefense: blockedDamage);
+                        }
 
                         if (playerData.playerHealth < previousHealth && KidAudioManager.Instance != null)
                         {
