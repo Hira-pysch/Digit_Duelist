@@ -212,8 +212,8 @@ namespace DigitDuelist.Editor
                 Image[] optionBgs = new Image[3];
 
                 string[] titles = { "⚔️ ATTACK BOOST", "💖 HEALTH BOOST", "🛡️ DEFENSE BOOST" };
-                string[] descs = { "Increase strike damage on correct answers.", "Expand max vitality and restore full health.", "Fortify armor to absorb incoming mistakes." };
-                string[] badges = { "+10 ATK", "+30 HP", "+5 DEF" };
+                string[] descs = { "Increase strike damage on correct answers.", "Expand max vitality and heal +30 HP.", "Fortify armor to absorb incoming mistakes." };
+                string[] badges = { "+8 ATK", "+55 HP", "+8 DEF" };
                 Color[] colors = { new Color(0.9f, 0.35f, 0.25f), new Color(0.2f, 0.75f, 0.35f), new Color(0.2f, 0.6f, 0.95f) };
                 float[] xOffsets = { -310f, 0f, 310f };
 

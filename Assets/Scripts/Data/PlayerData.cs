@@ -10,13 +10,22 @@ namespace DigitDuelist
     [Serializable]
     public class PlayerData
     {
+        public const int DefaultMaxHealth = 145;
+        public const int DefaultBaseAttack = 32;
+        public const int DefaultDefense = 0;
+        public const int DefaultXpToNextLevel = 100;
+
+        public const int XpLevelUpAttackBonus = 3;
+        public const int XpLevelUpMaxHealthBonus = 15;
+        public const int XpLevelUpDefenseBonus = 2;
+
         public int currentLevel = 1;
-        public int playerHealth = 145;
-        public int maxHealth = 145;
-        public int attackPower = 25;
-        public int defense = 0;
+        public int playerHealth = DefaultMaxHealth;
+        public int maxHealth = DefaultMaxHealth;
+        public int attackPower = DefaultBaseAttack;
+        public int defense = DefaultDefense;
         public int xp = 0;
-        public int xpToNextLevel = 100;
+        public int xpToNextLevel = DefaultXpToNextLevel;
         public int score = 0;
         public int highestStreak = 0;
         public MathOperation chosenMode = MathOperation.Addition;
@@ -29,54 +38,66 @@ namespace DigitDuelist
         public void ResetToDefaults()
         {
             currentLevel = 1;
-            maxHealth = 145; // Constant baseline Max Health
+            maxHealth = DefaultMaxHealth; // Baseline Max Health
             playerHealth = maxHealth;
-            attackPower = 25;
-            defense = 0;
+            attackPower = DefaultBaseAttack;
+            defense = DefaultDefense;
             xp = 0;
-            xpToNextLevel = 100;
+            xpToNextLevel = DefaultXpToNextLevel;
             score = 0;
             highestStreak = 0;
             chosenMode = MathOperation.Addition;
         }
 
-        public void ApplyAttackBoost(int amount = 10)
+        public void ApplyAttackBoost(int amount = 8)
         {
             attackPower += amount;
         }
 
-        public void ApplyHealthBoost(int amount = 30)
+        public void ApplyHealthBoost(int maxHpAmount = 55, int healAmount = 30)
         {
-            maxHealth += amount;
-            playerHealth = maxHealth; // Heal to full on upgrade
+            maxHealth += maxHpAmount;
+            playerHealth = Mathf.Clamp(playerHealth + healAmount, 0, maxHealth);
         }
 
-        public void ApplyDefenseBoost(int amount = 5)
+        public void ApplyDefenseBoost(int amount = 8)
         {
             defense += amount;
         }
 
         /// <summary>
-        /// Adds XP and rolls over the XP threshold bar without advancing stage/duel currentLevel.
+        /// Adds XP, rolls over the XP threshold bar (1.25x scaling), and grants permanent
+        /// stat increases (+3 ATK, +15 Max HP + full heal, +2 DEF) on every XP level-up
+        /// without advancing stage/duel currentLevel.
         /// Stage progression (currentLevel) advances strictly by +1 via LevelUp() only when
         /// the current enemy is defeated in GameManager.OnLevelComplete(), preventing skipped
         /// levels and ensuring 5-level Milestone Rewards always trigger on levels 5, 10, 15, etc.
         /// </summary>
         public bool AddXP(int amount)
         {
+            return AddXP(amount, out _);
+        }
+
+        public bool AddXP(int amount, out int levelsGained)
+        {
+            levelsGained = 0;
             if (amount <= 0) return false;
 
             xp += amount;
-            bool thresholdReached = false;
 
             while (xp >= xpToNextLevel && xpToNextLevel > 0)
             {
                 xp -= xpToNextLevel;
                 xpToNextLevel = Mathf.RoundToInt(xpToNextLevel * 1.25f);
-                thresholdReached = true;
+                levelsGained++;
+
+                attackPower += XpLevelUpAttackBonus;
+                maxHealth += XpLevelUpMaxHealthBonus;
+                playerHealth = maxHealth;
+                defense += XpLevelUpDefenseBonus;
             }
 
-            return thresholdReached;
+            return levelsGained > 0;
         }
 
         /// <summary>

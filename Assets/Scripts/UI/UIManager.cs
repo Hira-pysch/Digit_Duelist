@@ -92,6 +92,12 @@ namespace DigitDuelist
         private float currentChoiceLayoutScale = 1f;
         private float currentChoiceYOffset = 0f;
 
+        // Live player stats strip & assist spell charge UI tracking
+        private TextMeshProUGUI playerStatsHudText;
+        private AssistSpellsController hookedAssistSpells;
+        private readonly Dictionary<AssistSpellType, Button> spellButtons = new Dictionary<AssistSpellType, Button>();
+        private readonly Dictionary<AssistSpellType, string> spellBaseLabels = new Dictionary<AssistSpellType, string>();
+
         private void Awake()
         {
             if (gameManager == null) gameManager = GameManager.Instance ?? FindFirstObjectByType<GameManager>();
@@ -253,6 +259,7 @@ namespace DigitDuelist
                 duelController.OnEnemyHealthChanged += UpdateEnemyHealthUI;
                 duelController.OnTimerTick += UpdateTimerUI;
                 duelController.OnStreakChanged += UpdateStreakUI;
+                duelController.OnPlayerStatsChanged += UpdatePlayerStatsUI;
             }
 
             if (gameManager != null)
@@ -260,6 +267,8 @@ namespace DigitDuelist
                 gameManager.OnStateChanged += HandleStateChanged;
                 gameManager.OnNotificationMessage += ShowNotification;
             }
+
+            HookAssistSpellsController();
         }
 
         private void OnDisable()
@@ -272,6 +281,7 @@ namespace DigitDuelist
                 duelController.OnEnemyHealthChanged -= UpdateEnemyHealthUI;
                 duelController.OnTimerTick -= UpdateTimerUI;
                 duelController.OnStreakChanged -= UpdateStreakUI;
+                duelController.OnPlayerStatsChanged -= UpdatePlayerStatsUI;
             }
 
             if (gameManager != null)
@@ -279,6 +289,8 @@ namespace DigitDuelist
                 gameManager.OnStateChanged -= HandleStateChanged;
                 gameManager.OnNotificationMessage -= ShowNotification;
             }
+
+            UnhookAssistSpellsController();
         }
 
         private void Start()
@@ -287,6 +299,11 @@ namespace DigitDuelist
             ApplyResponsiveLayoutsIfNeeded(force: true);
             AlignHealthBarsWithCharacters();
             SetupAllButtonListeners();
+            HookAssistSpellsController();
+            if (gameManager != null && gameManager.CurrentPlayerData != null)
+            {
+                UpdatePlayerStatsUI(gameManager.CurrentPlayerData);
+            }
         }
 
         private void LateUpdate()
@@ -408,6 +425,7 @@ namespace DigitDuelist
 
             playerHealthPlateRect = GetOrCreateHealthPlate(hudParent, "PlayerHUDPlate", new Vector2(-620f, 95f), playerHealthSlider != null ? playerHealthSlider.transform : null, out playerNameTrimRect);
             enemyHealthPlateRect = GetOrCreateHealthPlate(hudParent, "EnemyHUDPlate", new Vector2(620f, 95f), enemyHealthSlider != null ? enemyHealthSlider.transform : null, out enemyNameTrimRect);
+            EnsurePlayerStatsStrip();
 
             // Guarantee HP numbers render directly above the HP fill bars
             if (playerHealthSlider != null && playerHealthText != null &&
@@ -869,6 +887,9 @@ namespace DigitDuelist
                 InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
                 dialog.ShowDialog();
             });
+
+            // Re-sync spell button charge counts & interactable states after BindButton runs
+            RefreshAllSpellChargeUI();
         }
 
         private void BindButton(string buttonName, UnityEngine.Events.UnityAction action, ButtonActionType? actionType = null)
@@ -965,9 +986,7 @@ namespace DigitDuelist
             PlayerData data = gameManager != null ? gameManager.CurrentPlayerData : null;
             if (data != null)
             {
-                if (levelBadgeText != null) SyncTextWithShadow(levelBadgeText, levelBadgeShadow, $"Level {data.currentLevel}");
-                if (modeBadgeText != null) SyncTextWithShadow(modeBadgeText, modeBadgeShadow, $"Mode: {data.chosenMode}");
-                if (scoreText != null) SyncTextWithShadow(scoreText, scoreTextShadow, $"Score: {data.score:N0}");
+                UpdatePlayerStatsUI(data);
             }
 
             if (enemyNameText != null && duelController != null)
@@ -1134,6 +1153,147 @@ namespace DigitDuelist
             }
         }
 
+        private void EnsurePlayerStatsStrip()
+        {
+            if (playerHealthPlateRect == null) return;
+
+            RectTransform stripRt = GetOrCreateSubElement(playerHealthPlateRect, "PlayerStatsStrip", new Vector2(0f, -58f), new Vector2(328f, 24f));
+            Image stripImg = stripRt.GetComponent<Image>() ?? stripRt.gameObject.AddComponent<Image>();
+            stripImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
+            stripImg.type = Image.Type.Sliced;
+            stripImg.color = Color.white;
+            stripImg.raycastTarget = false;
+
+            Transform txtTrans = stripRt.Find("PlayerStatsText");
+            if (txtTrans != null)
+            {
+                playerStatsHudText = txtTrans.GetComponent<TextMeshProUGUI>();
+            }
+            if (playerStatsHudText == null)
+            {
+                GameObject txtGo = new GameObject("PlayerStatsText", typeof(RectTransform));
+                txtGo.transform.SetParent(stripRt, false);
+                RectTransform tRt = txtGo.GetComponent<RectTransform>();
+                tRt.anchorMin = Vector2.zero;
+                tRt.anchorMax = Vector2.one;
+                tRt.offsetMin = new Vector2(8f, 0f);
+                tRt.offsetMax = new Vector2(-8f, 0f);
+                playerStatsHudText = txtGo.AddComponent<TextMeshProUGUI>();
+            }
+
+            playerStatsHudText.fontSize = 14f;
+            playerStatsHudText.enableAutoSizing = true;
+            playerStatsHudText.fontSizeMin = 10f;
+            playerStatsHudText.fontSizeMax = 14f;
+            playerStatsHudText.fontStyle = FontStyles.Bold;
+            playerStatsHudText.alignment = TextAlignmentOptions.Center;
+            playerStatsHudText.textWrappingMode = TextWrappingModes.NoWrap;
+            playerStatsHudText.raycastTarget = false;
+            SettingsUIThemeBuilder.ApplyReadableFontStyle(playerStatsHudText, Color.white, 0f);
+        }
+
+        private void UpdatePlayerStatsUI(PlayerData data)
+        {
+            if (data == null) return;
+
+            if (levelBadgeText != null) SyncTextWithShadow(levelBadgeText, levelBadgeShadow, $"Level {data.currentLevel}");
+            if (modeBadgeText != null) SyncTextWithShadow(modeBadgeText, modeBadgeShadow, $"Mode: {data.chosenMode}");
+            if (scoreText != null) SyncTextWithShadow(scoreText, scoreTextShadow, $"Score: {data.score:N0}");
+
+            if (playerStatsHudText == null && playerHealthPlateRect != null)
+            {
+                EnsurePlayerStatsStrip();
+            }
+
+            if (playerStatsHudText != null)
+            {
+                playerStatsHudText.text = $"ATK {data.attackPower}  |  DEF {data.defense}  |  XP {data.xp}/{data.xpToNextLevel}";
+            }
+        }
+
+        private void HookAssistSpellsController()
+        {
+            AssistSpellsController spells = AssistSpellsController.Instance ?? FindAnyObjectByType<AssistSpellsController>();
+            if (spells == null) return;
+
+            if (hookedAssistSpells != null && hookedAssistSpells != spells)
+            {
+                hookedAssistSpells.OnSpellChargesChanged -= UpdateSpellChargeUI;
+            }
+
+            hookedAssistSpells = spells;
+            hookedAssistSpells.OnSpellChargesChanged -= UpdateSpellChargeUI;
+            hookedAssistSpells.OnSpellChargesChanged += UpdateSpellChargeUI;
+
+            RefreshAllSpellChargeUI();
+        }
+
+        private void UnhookAssistSpellsController()
+        {
+            if (hookedAssistSpells != null)
+            {
+                hookedAssistSpells.OnSpellChargesChanged -= UpdateSpellChargeUI;
+                hookedAssistSpells = null;
+            }
+        }
+
+        private void CacheSpellButton(AssistSpellType spellType, string buttonName)
+        {
+            if (spellButtons.TryGetValue(spellType, out Button existing) && existing != null) return;
+
+            Button btn = FindButtonRecursively(buttonName);
+            if (btn == null) return;
+
+            spellButtons[spellType] = btn;
+            TextMeshProUGUI label = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null && !spellBaseLabels.ContainsKey(spellType))
+            {
+                string raw = label.text ?? string.Empty;
+                int suffixIdx = raw.LastIndexOf(" (x", StringComparison.Ordinal);
+                if (suffixIdx > 0 && raw.EndsWith(")", StringComparison.Ordinal))
+                {
+                    raw = raw.Substring(0, suffixIdx);
+                }
+                spellBaseLabels[spellType] = raw;
+            }
+        }
+
+        private void RefreshAllSpellChargeUI()
+        {
+            AssistSpellsController spells = hookedAssistSpells ?? AssistSpellsController.Instance ?? FindAnyObjectByType<AssistSpellsController>();
+            if (spells == null) return;
+
+            UpdateSpellChargeUI(AssistSpellType.FreezeTime, spells.FreezeCharges);
+            UpdateSpellChargeUI(AssistSpellType.CrystalBall, spells.CrystalBallCharges);
+            UpdateSpellChargeUI(AssistSpellType.BubbleShield, spells.ShieldCharges);
+        }
+
+        private void UpdateSpellChargeUI(AssistSpellType spellType, int charges)
+        {
+            switch (spellType)
+            {
+                case AssistSpellType.FreezeTime:
+                    CacheSpellButton(spellType, "Btn_Spell_Freeze");
+                    break;
+                case AssistSpellType.CrystalBall:
+                    CacheSpellButton(spellType, "Btn_Spell_5050");
+                    break;
+                case AssistSpellType.BubbleShield:
+                    CacheSpellButton(spellType, "Btn_Spell_Shield");
+                    break;
+            }
+
+            if (!spellButtons.TryGetValue(spellType, out Button btn) || btn == null) return;
+
+            btn.interactable = charges > 0;
+
+            TextMeshProUGUI label = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null && spellBaseLabels.TryGetValue(spellType, out string baseLabel))
+            {
+                label.text = $"{baseLabel} (x{charges})";
+            }
+        }
+
         private void HandleStateChanged(GameState state)
         {
             SetupAllButtonListeners();
@@ -1143,6 +1303,8 @@ namespace DigitDuelist
             if (state == GameState.Gameplay)
             {
                 StyleGameplayHUD();
+                HookAssistSpellsController();
+                UpdatePlayerStatsUI(data);
             }
             else if (state == GameState.Paused)
             {
@@ -1158,7 +1320,7 @@ namespace DigitDuelist
 
                 if (postLevelStatsText != null && data != null)
                 {
-                    postLevelStatsText.text = $"Score: <b>{data.score:N0}</b>   |   Attack: <b>{data.attackPower}</b>\nHealth: <b>{data.maxHealth}</b>   |   XP: <b>{data.xp}/{data.xpToNextLevel}</b>";
+                    postLevelStatsText.text = $"Score: <b>{data.score:N0}</b>   |   XP: <b>{data.xp}/{data.xpToNextLevel}</b>\nAttack: <b>{data.attackPower}</b>   |   Defense: <b>{data.defense}</b>   |   Health: <b>{data.maxHealth}</b>";
                 }
             }
             else if (state == GameState.GameOver)
@@ -1171,7 +1333,11 @@ namespace DigitDuelist
 
                 if (gameOverLevelText != null && data != null)
                 {
-                    gameOverLevelText.text = $"PROGRESS\n<size=28><b>Level {data.currentLevel}</b></size>";
+                    int consolationXp = duelController != null ? duelController.LastConsolationXpAwarded : 0;
+                    string xpLine = consolationXp > 0
+                        ? $"\n<size=15>+{consolationXp} XP  ({data.xp}/{data.xpToNextLevel})</size>"
+                        : $"\n<size=15>XP: {data.xp}/{data.xpToNextLevel}</size>";
+                    gameOverLevelText.text = $"PROGRESS\n<size=24><b>Level {data.currentLevel}</b></size>{xpLine}";
                 }
             }
 

@@ -22,6 +22,13 @@ namespace DigitDuelist
         [SerializeField] private int enemyHealthPerLevel = 25;
         [SerializeField] private float bossHealthMultiplier = 1.75f;
 
+        [Header("Player Combat Balance")]
+        [SerializeField] private int playerBaseAttack = PlayerData.DefaultBaseAttack;
+        [SerializeField] private int streakBonusMultiplier = 3;
+        [SerializeField] private int maxStreakBonusDamage = 15;
+        [SerializeField] private int missStreakPenalty = 2;
+        [SerializeField, Range(0.1f, 0.5f)] private float consolationXpRatio = 0.28f;
+
         [Header("Enemy Stats")]
         [SerializeField] private string currentEnemyName = "Knight Challenger";
         [SerializeField] private int enemyMaxHealth = 100;
@@ -37,6 +44,7 @@ namespace DigitDuelist
         [Header("Current Question")]
         private MathQuestion currentQuestion;
         private int currentStreak = 0;
+        private int lastConsolationXpAwarded = 0;
         private bool hasPlayedEndingSfx = false;
 
         // Events for UI and Sound systems
@@ -46,12 +54,19 @@ namespace DigitDuelist
         public event Action<int, int> OnEnemyHealthChanged;  // current, max
         public event Action<float, float> OnTimerTick;       // remaining, max
         public event Action<int> OnStreakChanged;
+        public event Action<PlayerData> OnPlayerStatsChanged;
 
         public MathQuestion CurrentQuestion => currentQuestion;
         public int EnemyCurrentHealth => enemyCurrentHealth;
         public int EnemyMaxHealth => enemyMaxHealth;
         public string CurrentEnemyName => currentEnemyName;
         public int CurrentStreak => currentStreak;
+        public int PlayerBaseAttack => playerBaseAttack;
+        public int StreakBonusMultiplier => streakBonusMultiplier;
+        public int MaxStreakBonusDamage => maxStreakBonusDamage;
+        public int MissStreakPenalty => missStreakPenalty;
+        public float ConsolationXpRatio => consolationXpRatio;
+        public int LastConsolationXpAwarded => lastConsolationXpAwarded;
         public CharacterDuelVisuals PlayerVisuals => playerVisuals;
         public CharacterDuelVisuals EnemyVisuals => enemyVisuals;
 
@@ -137,7 +152,15 @@ namespace DigitDuelist
 
             enemyCurrentHealth = enemyMaxHealth;
             currentStreak = 0;
+            lastConsolationXpAwarded = 0;
             hasPlayedEndingSfx = false;
+
+            // Refill assist spell charges at the start of every duel
+            AssistSpellsController spells = AssistSpellsController.Instance ?? FindAnyObjectByType<AssistSpellsController>();
+            if (spells != null)
+            {
+                spells.ResetCharges();
+            }
 
             if (KidAudioManager.Instance != null)
             {
@@ -153,6 +176,7 @@ namespace DigitDuelist
             {
                 playerData.ResetHealth();
                 OnPlayerHealthChanged?.Invoke(playerData.playerHealth, playerData.maxHealth);
+                OnPlayerStatsChanged?.Invoke(playerData);
             }
 
             OnEnemyHealthChanged?.Invoke(enemyCurrentHealth, enemyMaxHealth);
@@ -241,8 +265,11 @@ namespace DigitDuelist
                     playerData.highestStreak = currentStreak;
                 }
 
-                int damage = playerData != null ? playerData.attackPower : 25;
-                if (currentStreak > 2) damage += (currentStreak * 5); // Streak critical boost
+                int baseAttack = playerData != null ? playerData.attackPower : playerBaseAttack;
+                int streakBonus = currentStreak >= 3
+                    ? Mathf.Min((currentStreak - 2) * streakBonusMultiplier, maxStreakBonusDamage)
+                    : 0;
+                int damage = baseAttack + streakBonus;
 
                 // 1. Player attacks enemy with dynamic lunge
                 Vector3 attackDir = (enemyPos - playerPos).normalized;
@@ -302,12 +329,19 @@ namespace DigitDuelist
                     int xpReward = 15 + (playerData.currentLevel * 5) + (currentStreak * 2);
                     int scoreReward = 100 * (1 + (currentStreak / 2));
                     playerData.score += scoreReward;
-                    playerData.AddXP(xpReward);
+                    bool leveledUp = playerData.AddXP(xpReward, out int levelsGained);
 
                     if (CombatFXController.Instance != null)
                     {
                         CombatFXController.Instance.SpawnFloatingText(playerPos, $"+{xpReward} XP", new Color(0.3f, 0.85f, 1f), 4f);
                     }
+
+                    if (leveledUp)
+                    {
+                        HandleXpLevelUpFeedback(playerData, levelsGained, playerPos, playFanfare: enemyCurrentHealth > 0);
+                    }
+
+                    OnPlayerStatsChanged?.Invoke(playerData);
                 }
 
                 OnStreakChanged?.Invoke(currentStreak);
@@ -352,7 +386,7 @@ namespace DigitDuelist
             }
             else
             {
-                currentStreak = 0;
+                currentStreak = Mathf.Max(0, currentStreak - missStreakPenalty);
                 OnStreakChanged?.Invoke(currentStreak);
 
                 // Check if Bubble Shield absorbs the mistake
@@ -433,6 +467,21 @@ namespace DigitDuelist
                     // Check if player needs a practice break
                     if (playerData != null && playerData.playerHealth <= 0)
                     {
+                        // Award consolation XP (~28% of normal win XP) so players still progress after a defeat
+                        int estimatedWinXp = CalculateEstimatedWinXP(playerData.currentLevel, enemyMaxHealth, playerData.attackPower);
+                        int consolationXp = Mathf.Max(5, Mathf.RoundToInt(estimatedWinXp * consolationXpRatio));
+                        lastConsolationXpAwarded = consolationXp;
+                        bool leveledUpOnDefeat = playerData.AddXP(consolationXp, out int defeatLevelsGained);
+
+                        if (leveledUpOnDefeat)
+                        {
+                            // Keep HP at 0 on the defeat screen; Retry/Load restores to the new higher Max HP
+                            playerData.playerHealth = 0;
+                            HandleXpLevelUpFeedback(playerData, defeatLevelsGained, playerPos, playFanfare: false);
+                        }
+
+                        OnPlayerStatsChanged?.Invoke(playerData);
+
                         if (!hasPlayedEndingSfx)
                         {
                             hasPlayedEndingSfx = true;
@@ -453,6 +502,7 @@ namespace DigitDuelist
                         if (CombatFXController.Instance != null)
                         {
                             CombatFXController.Instance.SpawnFloatingText(playerPos, "PRACTICE BREAK! 🌟", new Color(1f, 0.85f, 0.3f), 5.5f, true);
+                            CombatFXController.Instance.SpawnFloatingText(playerPos + Vector3.up * 0.7f, $"+{consolationXp} Consolation XP", new Color(0.45f, 0.9f, 1f), 4.2f);
                         }
 
                         yield return new WaitForSeconds(0.8f);
@@ -468,6 +518,68 @@ namespace DigitDuelist
             // Next question in duel
             yield return new WaitForSeconds(0.35f);
             NextTurn(playerData);
+        }
+
+        /// <summary>
+        /// Broadcasts updated player health and stats to subscribed HUD listeners.
+        /// </summary>
+        public void SyncPlayerStatsUI(PlayerData playerData)
+        {
+            if (playerData == null) return;
+            OnPlayerHealthChanged?.Invoke(playerData.playerHealth, playerData.maxHealth);
+            OnPlayerStatsChanged?.Invoke(playerData);
+        }
+
+        /// <summary>
+        /// Estimates the normal total XP earned from defeating the current enemy so consolation XP
+        /// scales consistently at ~25–30% of a regular win.
+        /// </summary>
+        private int CalculateEstimatedWinXP(int level, int enemyHp, int playerAtk)
+        {
+            int effectiveAtk = Mathf.Max(1, playerAtk);
+            int estimatedHits = Mathf.Max(1, Mathf.CeilToInt((float)enemyHp / effectiveAtk));
+            int baseXpPerHit = 15 + (level * 5);
+            int totalWinXp = 0;
+
+            for (int hit = 1; hit <= estimatedHits; hit++)
+            {
+                totalWinXp += baseXpPerHit + (hit * 2);
+            }
+
+            return totalWinXp;
+        }
+
+        private void HandleXpLevelUpFeedback(PlayerData playerData, int levelsGained, Vector3 playerPos, bool playFanfare)
+        {
+            if (playerData == null || levelsGained <= 0) return;
+
+            int totalAtk = levelsGained * PlayerData.XpLevelUpAttackBonus;
+            int totalHp = levelsGained * PlayerData.XpLevelUpMaxHealthBonus;
+            int totalDef = levelsGained * PlayerData.XpLevelUpDefenseBonus;
+
+            OnPlayerHealthChanged?.Invoke(playerData.playerHealth, playerData.maxHealth);
+
+            if (CombatFXController.Instance != null)
+            {
+                CombatFXController.Instance.SpawnFloatingText(
+                    playerPos + Vector3.up * 1.4f,
+                    $"LEVEL UP! +{totalAtk} ATK  +{totalHp} HP  +{totalDef} DEF",
+                    new Color(1f, 0.9f, 0.25f),
+                    4.5f,
+                    true
+                );
+            }
+
+            if (playFanfare && KidAudioManager.Instance != null)
+            {
+                KidAudioManager.Instance.PlayStreakFanfare();
+            }
+
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.Notify($"Level Up! +{totalAtk} ATK, +{totalHp} Max HP, +{totalDef} DEF!");
+                GameManager.Instance.SaveCurrentGame(silent: true);
+            }
         }
 
         private string GetEnemyNameForLevel(int level)

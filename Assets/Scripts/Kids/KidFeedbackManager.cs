@@ -39,6 +39,7 @@ namespace DigitDuelist
         };
 
         private OrbitingDizzyStars activeDizzyStars;
+        private int lastObservedStreak = 0;
 
         private void Awake()
         {
@@ -126,7 +127,11 @@ namespace DigitDuelist
 
         private void HandleStreakFeedback(int streak)
         {
-            if (streak >= 3)
+            bool streakIncreased = streak > lastObservedStreak;
+            lastObservedStreak = streak;
+
+            // Only celebrate when streak actively climbs to 3+ (ignore soft-reset drops like 6 -> 4)
+            if (streak >= 3 && streakIncreased)
             {
                 // Avoid overlapping streak fanfare with Victory.ogg on the winning blow
                 bool isWinningBlow = duelController != null && duelController.EnemyCurrentHealth <= 0;

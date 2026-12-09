@@ -82,6 +82,7 @@ namespace DigitDuelist
             currentShieldCharges = maxShieldCharges;
             hasActiveBubbleShield = false;
             isTimerFrozen = false;
+            freezeTimeRemaining = 0f;
 
             DestroyBubbleVfx();
 

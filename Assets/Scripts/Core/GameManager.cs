@@ -220,6 +220,8 @@ namespace DigitDuelist
 
                 case GameState.GameOver:
                     Time.timeScale = 1f;
+                    // Persist consolation XP and any XP level-ups earned on defeat
+                    SaveCurrentGame(silent: true);
                     break;
 
                 case GameState.Settings:
@@ -276,6 +278,11 @@ namespace DigitDuelist
                 currentPlayerData.ResetToDefaults();
             }
 
+            if (duelController != null)
+            {
+                currentPlayerData.attackPower = duelController.PlayerBaseAttack;
+            }
+
             currentPlayerData.chosenMode = mode;
 
             if (mathGenerator != null)
@@ -310,16 +317,24 @@ namespace DigitDuelist
 
         public void SaveCurrentGame()
         {
+            SaveCurrentGame(false);
+        }
+
+        public void SaveCurrentGame(bool silent)
+        {
             if (currentPlayerData != null)
             {
                 bool saved = SaveManager.SaveGame(currentPlayerData);
-                if (saved)
+                if (!silent)
                 {
-                    Notify("Game Saved Successfully!");
-                }
-                else
-                {
-                    Notify("Failed to Save Game.");
+                    if (saved)
+                    {
+                        Notify("Game Saved Successfully!");
+                    }
+                    else
+                    {
+                        Notify("Failed to Save Game.");
+                    }
                 }
             }
         }

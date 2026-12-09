@@ -32,9 +32,10 @@ namespace DigitDuelist
         public static LevelUpgradeManager Instance { get; private set; }
 
         [Header("Upgrade Values")]
-        [SerializeField] private int attackBoostAmount = 10;
-        [SerializeField] private int healthBoostAmount = 30;
-        [SerializeField] private int defenseBoostAmount = 5;
+        [SerializeField] private int attackBoostAmount = 8;
+        [SerializeField] private int healthBoostAmount = 55;
+        [SerializeField] private int healthBoostHealAmount = 30;
+        [SerializeField] private int defenseBoostAmount = 8;
 
         [Header("Dependencies")]
         [SerializeField] private UpgradeSelectionUI upgradeUI;
@@ -45,6 +46,7 @@ namespace DigitDuelist
 
         public int AttackBoostAmount => attackBoostAmount;
         public int HealthBoostAmount => healthBoostAmount;
+        public int HealthBoostHealAmount => healthBoostHealAmount;
         public int DefenseBoostAmount => defenseBoostAmount;
 
         private void Awake()
@@ -85,9 +87,9 @@ namespace DigitDuelist
         public void PromptUpgradeSelection(Action onCompleteCallback)
         {
             PlayerData data = GameManager.Instance != null ? GameManager.Instance.CurrentPlayerData : null;
-            int currentAtk = data != null ? data.attackPower : 25;
-            int currentHp = data != null ? data.maxHealth : 100;
-            int currentDef = data != null ? data.defense : 0;
+            int currentAtk = data != null ? data.attackPower : PlayerData.DefaultBaseAttack;
+            int currentHp = data != null ? data.maxHealth : PlayerData.DefaultMaxHealth;
+            int currentDef = data != null ? data.defense : PlayerData.DefaultDefense;
 
             UpgradeBuffOption[] options = new UpgradeBuffOption[]
             {
@@ -103,7 +105,7 @@ namespace DigitDuelist
                 {
                     type = UpgradeBuffType.HealthBoost,
                     title = "HEALTH BOOST",
-                    description = $"Expand max vitality and restore full health.\n<size=85%>(Current: {currentHp} → <b>{currentHp + healthBoostAmount}</b>)</size>",
+                    description = $"Expand max vitality and heal +{healthBoostHealAmount} HP.\n<size=85%>(Current: {currentHp} → <b>{currentHp + healthBoostAmount}</b>)</size>",
                     bonusValueText = $"+{healthBoostAmount} HP",
                     themeColor = new Color(0.25f, 0.85f, 0.45f, 1f)
                 },
@@ -153,8 +155,8 @@ namespace DigitDuelist
                     break;
 
                 case UpgradeBuffType.HealthBoost:
-                    player.ApplyHealthBoost(healthBoostAmount);
-                    buffName = $"+{healthBoostAmount} Max Health";
+                    player.ApplyHealthBoost(healthBoostAmount, healthBoostHealAmount);
+                    buffName = $"+{healthBoostAmount} Max HP & +{healthBoostHealAmount} Heal";
                     break;
 
                 case UpgradeBuffType.DefenseBoost:
@@ -163,9 +165,15 @@ namespace DigitDuelist
                     break;
             }
 
+            DuelController duel = FindAnyObjectByType<DuelController>();
+            if (duel != null)
+            {
+                duel.SyncPlayerStatsUI(player);
+            }
+
             if (GameManager.Instance != null)
             {
-                GameManager.Instance.SaveCurrentGame();
+                GameManager.Instance.SaveCurrentGame(silent: true);
                 GameManager.Instance.Notify($"🌟 Permanent Upgrade Acquired: {buffName}!");
             }
 

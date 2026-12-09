@@ -359,7 +359,7 @@ namespace DigitDuelist
                 SettingsUIThemeBuilder.ApplyReadableFontStyle(cDescTmp, new Color(0.95f, 0.93f, 0.88f, 1f), 0f);
                 optionDescs[i] = cDescTmp;
 
-                // Bold Gold/Amber Pixel-RPG Stat Bonus Callout ("+10 ATK", "+30 HP", "+5 DEF")
+                // Bold Gold/Amber Pixel-RPG Stat Bonus Callout ("+8 ATK", "+55 HP", "+8 DEF")
                 GameObject badgeWrapGo = CreateUIGameObject("CardBadgeWrap", cardGo.transform);
                 RectTransform badgeWrapRt = badgeWrapGo.GetComponent<RectTransform>();
                 badgeWrapRt.anchorMin = new Vector2(0.5f, 0.5f);
