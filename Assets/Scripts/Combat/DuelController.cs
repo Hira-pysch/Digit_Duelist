@@ -97,7 +97,7 @@ namespace DigitDuelist
         {
             // If Zen Mode is active, turn timer is completely disabled
             bool zenMode = GameModeManager.Instance != null && GameModeManager.Instance.IsZenMode;
-            if (!isTurnActive || !useTurnTimer || zenMode) return;
+            if (!isTurnActive || !useTurnTimer || zenMode || UIManager.IsBattleModalOpen) return;
             if (GameManager.Instance != null && GameManager.Instance.CurrentState != GameState.Gameplay) return;
 
             // Pause countdown if Time Freeze spell is currently active
@@ -226,7 +226,7 @@ namespace DigitDuelist
         /// </summary>
         public void SubmitAnswer(int chosenAnswer, PlayerData playerData)
         {
-            if (!isTurnActive) return;
+            if (!isTurnActive || UIManager.IsBattleModalOpen) return;
             isTurnActive = false;
 
             if (BossChoiceFlipper.Instance != null)

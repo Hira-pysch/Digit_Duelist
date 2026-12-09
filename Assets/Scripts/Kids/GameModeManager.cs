@@ -57,7 +57,8 @@ namespace DigitDuelist
         {
             if (!enableKeyboardShortcuts) return;
 
-            // Only process during active gameplay
+            // Only process during active unpaused gameplay (never while Pause, Leave Duel, or Settings modal is open)
+            if (UIManager.IsBattleModalOpen || Time.timeScale <= 0f) return;
             if (GameManager.Instance != null && GameManager.Instance.CurrentState != GameState.Gameplay) return;
 
             HandleKeyboardAnswerInput();

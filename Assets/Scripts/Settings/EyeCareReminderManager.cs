@@ -102,7 +102,8 @@ namespace DigitDuelist
                 KidAudioManager.Instance?.PlayEyeCareChime();
             }
 
-            // 2. Pause gameplay if auto-pause is enabled
+            // 2. Pause gameplay if auto-pause is enabled, remembering if a battle modal was already pausing combat
+            bool wasAlreadyPaused = Time.timeScale <= 0f || UIManager.IsBattleModalOpen;
             bool shouldPause = settingsManager == null || settingsManager.EyeCareAutoPause;
             if (shouldPause)
             {
@@ -118,18 +119,21 @@ namespace DigitDuelist
                     isReminderActive = false;
                     elapsedGameplaySeconds = 0f;
 
-                    if (shouldPause && (gameManager == null || gameManager.CurrentState == GameState.Gameplay))
+                    // Never unpause combat if a battle Pause / Leave Duel / Settings modal is still open
+                    if (shouldPause && !wasAlreadyPaused && !UIManager.IsBattleModalOpen
+                        && (gameManager == null || gameManager.CurrentState == GameState.Gameplay))
                     {
                         Time.timeScale = 1f;
                     }
 
-                    Debug.Log("[EyeCareReminderManager] Eye care break completed. Gameplay resumed.");
+                    Debug.Log("[EyeCareReminderManager] Eye care break completed.");
                 },
                 onMenuExit: () =>
                 {
                     // Player or parent pressed "Return to Main Menu"
                     isReminderActive = false;
                     elapsedGameplaySeconds = 0f;
+                    if (UIManager.Instance != null) UIManager.Instance.ClearBattleModalStack();
                     Time.timeScale = 1f;
 
                     if (gameManager != null)

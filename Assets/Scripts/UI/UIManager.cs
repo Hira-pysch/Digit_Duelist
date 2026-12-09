@@ -9,12 +9,25 @@ using TMPro;
 
 namespace DigitDuelist
 {
+    public enum BattleModalType
+    {
+        PauseMenu,
+        LeaveDuel,
+        Settings
+    }
+
     /// <summary>
     /// Coordinates UI elements across all panels, binds duel stats, question displays,
-    /// answer buttons, health bars, notification popups, and manages input module compatibility.
+    /// answer buttons, health bars, notification popups, mid-battle modal stack, and input module compatibility.
     /// </summary>
     public class UIManager : MonoBehaviour
     {
+        public static UIManager Instance { get; private set; }
+
+        /// <summary>
+        /// True while any mid-battle pause, Leave Duel, or Settings modal is open on the stack.
+        /// </summary>
+        public static bool IsBattleModalOpen => Instance != null && Instance.battleModalStack.Count > 0;
         [Header("Subsystems")]
         [SerializeField] private GameManager gameManager;
         [SerializeField] private DuelController duelController;
@@ -98,19 +111,39 @@ namespace DigitDuelist
         private readonly Dictionary<AssistSpellType, Button> spellButtons = new Dictionary<AssistSpellType, Button>();
         private readonly Dictionary<AssistSpellType, string> spellBaseLabels = new Dictionary<AssistSpellType, string>();
 
+        // Mid-battle modal stack (PauseMenu / LeaveDuel -> Settings -> back to Pause / Resume)
+        private readonly Stack<BattleModalType> battleModalStack = new Stack<BattleModalType>();
+        private Coroutine pauseModalAnimCoroutine;
+
+        // Practice Break modal & live top-center HUD Score tier accents
+        private PracticeBreakModalController practiceBreakController;
+        private Image hudScoreTierRimImage;
+        private Image hudScoreTierMedalImage;
+
         private void Awake()
         {
-            if (gameManager == null) gameManager = GameManager.Instance ?? FindFirstObjectByType<GameManager>();
-            if (duelController == null) duelController = FindFirstObjectByType<DuelController>();
+            if (Instance == null) Instance = this;
+
+            if (gameManager == null)
+            {
+                gameManager = GameManager.Instance;
+                if (gameManager == null) gameManager = FindAnyObjectByType<GameManager>();
+            }
+            if (duelController == null) duelController = FindAnyObjectByType<DuelController>();
 
             try { EnsureEventSystemModule(); } catch (Exception ex) { Debug.LogError($"[UIManager] EnsureEventSystemModule failed: {ex}"); }
             try { AutoFindMissingReferences(); } catch (Exception ex) { Debug.LogError($"[UIManager] AutoFindMissingReferences failed: {ex}"); }
+            try { EnsureHUDExitButton(); } catch (Exception ex) { Debug.LogError($"[UIManager] EnsureHUDExitButton failed: {ex}"); }
             try { SetupAllButtonListeners(); } catch (Exception ex) { Debug.LogError($"[UIManager] SetupAllButtonListeners failed: {ex}"); }
             try { EnsureBrightnessOverlay(); } catch (Exception ex) { Debug.LogError($"[UIManager] EnsureBrightnessOverlay failed: {ex}"); }
-            try { EnsureHUDExitButton(); } catch (Exception ex) { Debug.LogError($"[UIManager] EnsureHUDExitButton failed: {ex}"); }
             try { SetupCharacterHealthHUD(); } catch (Exception ex) { Debug.LogError($"[UIManager] SetupCharacterHealthHUD failed: {ex}"); }
             try { StyleAndPolishAllModalPanels(); } catch (Exception ex) { Debug.LogError($"[UIManager] StyleAndPolishAllModalPanels failed: {ex}"); }
             try { HookSettingsManager(); } catch (Exception ex) { Debug.LogError($"[UIManager] HookSettingsManager failed: {ex}"); }
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void HookSettingsManager()
@@ -195,7 +228,8 @@ namespace DigitDuelist
 
         public void ApplyUiScale(int scaleIndex)
         {
-            Canvas canvas = GetComponentInParent<Canvas>() ?? FindFirstObjectByType<Canvas>();
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
             if (canvas == null) return;
 
             CanvasScaler scaler = canvas.GetComponent<CanvasScaler>();
@@ -217,6 +251,10 @@ namespace DigitDuelist
                     scaler.referenceResolution = new Vector2(1670f, 939f);
                     break;
             }
+
+            // Force immediate canvas layout update so live battle HUD & modals resize while paused
+            Canvas.ForceUpdateCanvases();
+            ApplyResponsiveLayoutsIfNeeded(force: true);
         }
 
         public void ApplyTextSize(int textSizeIndex)
@@ -297,7 +335,7 @@ namespace DigitDuelist
         {
             if (notificationContainer != null) notificationContainer.SetActive(false);
             ApplyResponsiveLayoutsIfNeeded(force: true);
-            AlignHealthBarsWithCharacters();
+            PositionElevatedHealthCards();
             SetupAllButtonListeners();
             HookAssistSpellsController();
             if (gameManager != null && gameManager.CurrentPlayerData != null)
@@ -309,7 +347,6 @@ namespace DigitDuelist
         private void LateUpdate()
         {
             ApplyResponsiveLayoutsIfNeeded(force: false);
-            AlignHealthBarsWithCharacters();
         }
 
         private GameObject FindScenePanel(string panelName)
@@ -351,14 +388,19 @@ namespace DigitDuelist
         }
 
         /// <summary>
-        /// Configures high-contrast RPG nameplate backdrops and positions Player and Enemy health bars
-        /// directly above their respective fighters on the battlefield.
+        /// Configures elevated, symmetrically anchored Player (Top-Left) and Enemy (Top-Right)
+        /// RPG status cards in the upper canopy zone, parenting all card elements cleanly under
+        /// their respective plates with Top-Center (0.5, 1) pivots for safe UI scaling.
         /// </summary>
         private void SetupCharacterHealthHUD()
         {
-            Transform hudParent = playerHealthSlider != null ? playerHealthSlider.transform.parent : null;
+            GameObject gpGo = FindScenePanel("Gameplay_Panel");
+            Transform hudParent = gpGo != null ? gpGo.transform : null;
+            if (hudParent == null && playerHealthSlider != null) hudParent = playerHealthSlider.transform.parent;
             if (hudParent == null && enemyHealthSlider != null) hudParent = enemyHealthSlider.transform.parent;
             if (hudParent == null) return;
+
+            gameplayPanelRect = hudParent as RectTransform;
 
             TextMeshProUGUI playerNameTmp = null;
             if (playerNameRect == null)
@@ -383,8 +425,13 @@ namespace DigitDuelist
             if (playerNameTmp != null)
             {
                 playerNameTmp.fontSize = 19f;
+                playerNameTmp.enableAutoSizing = true;
+                playerNameTmp.fontSizeMin = 13f;
+                playerNameTmp.fontSizeMax = 19f;
                 playerNameTmp.fontStyle = FontStyles.Bold;
                 playerNameTmp.alignment = TextAlignmentOptions.Center;
+                playerNameTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                playerNameTmp.overflowMode = TextOverflowModes.Ellipsis;
                 playerNameTmp.raycastTarget = false;
                 SettingsUIThemeBuilder.ApplyReadableFontStyle(playerNameTmp, Color.white, 0f);
                 playerNameShadow = EnsureAttachedShadowLabel(playerNameTmp, "Name_Shadow", new Vector2(0f, -2f));
@@ -393,8 +440,13 @@ namespace DigitDuelist
             if (enemyNameText != null)
             {
                 enemyNameText.fontSize = 19f;
+                enemyNameText.enableAutoSizing = true;
+                enemyNameText.fontSizeMin = 13f;
+                enemyNameText.fontSizeMax = 19f;
                 enemyNameText.fontStyle = FontStyles.Bold;
                 enemyNameText.alignment = TextAlignmentOptions.Center;
+                enemyNameText.textWrappingMode = TextWrappingModes.NoWrap;
+                enemyNameText.overflowMode = TextOverflowModes.Ellipsis;
                 enemyNameText.raycastTarget = false;
                 SettingsUIThemeBuilder.ApplyReadableFontStyle(enemyNameText, Color.white, 0f);
                 enemyNameShadow = EnsureAttachedShadowLabel(enemyNameText, "Name_Shadow", new Vector2(0f, -2f));
@@ -423,27 +475,30 @@ namespace DigitDuelist
             StyleBarSlider(playerHealthSlider, SettingsUIThemeBuilder.HpGreenFillSprite, false);
             StyleBarSlider(enemyHealthSlider, SettingsUIThemeBuilder.HpRedFillSprite, false);
 
-            playerHealthPlateRect = GetOrCreateHealthPlate(hudParent, "PlayerHUDPlate", new Vector2(-620f, 95f), playerHealthSlider != null ? playerHealthSlider.transform : null, out playerNameTrimRect);
-            enemyHealthPlateRect = GetOrCreateHealthPlate(hudParent, "EnemyHUDPlate", new Vector2(620f, 95f), enemyHealthSlider != null ? enemyHealthSlider.transform : null, out enemyNameTrimRect);
+            // Top-Left anchored Player card & Top-Right anchored Enemy card with Top-Center (0.5, 1) pivots
+            playerHealthPlateRect = GetOrCreateHealthPlate(
+                hudParent,
+                "PlayerHUDPlate",
+                anchor: new Vector2(0f, 1f),
+                anchoredPos: new Vector2(219f, -265f),
+                out playerNameTrimRect);
+
+            enemyHealthPlateRect = GetOrCreateHealthPlate(
+                hudParent,
+                "EnemyHUDPlate",
+                anchor: new Vector2(1f, 1f),
+                anchoredPos: new Vector2(-219f, -265f),
+                out enemyNameTrimRect);
+
+            // Parent HP bars, HP labels, and Name labels directly inside their respective cards
+            AttachCardElements(playerHealthPlateRect, playerHealthSlider, playerHealthText, playerNameRect);
+            AttachCardElements(enemyHealthPlateRect, enemyHealthSlider, enemyHealthText, enemyNameText != null ? enemyNameText.rectTransform : null);
+
             EnsurePlayerStatsStrip();
-
-            // Guarantee HP numbers render directly above the HP fill bars
-            if (playerHealthSlider != null && playerHealthText != null &&
-                playerHealthText.transform.GetSiblingIndex() <= playerHealthSlider.transform.GetSiblingIndex())
-            {
-                playerHealthText.transform.SetSiblingIndex(playerHealthSlider.transform.GetSiblingIndex() + 1);
-            }
-            if (enemyHealthSlider != null && enemyHealthText != null &&
-                enemyHealthText.transform.GetSiblingIndex() <= enemyHealthSlider.transform.GetSiblingIndex())
-            {
-                enemyHealthText.transform.SetSiblingIndex(enemyHealthSlider.transform.GetSiblingIndex() + 1);
-            }
-
-            SetHealthGroupPosition(true, new Vector2(-620f, 95f));
-            SetHealthGroupPosition(false, new Vector2(620f, 95f));
+            PositionElevatedHealthCards();
         }
 
-        private RectTransform GetOrCreateHealthPlate(Transform parent, string plateName, Vector2 anchoredPos, Transform sliderTransform, out RectTransform trimRect)
+        private RectTransform GetOrCreateHealthPlate(Transform parent, string plateName, Vector2 anchor, Vector2 anchoredPos, out RectTransform trimRect)
         {
             Transform existing = parent.Find(plateName);
             GameObject plateGo;
@@ -458,13 +513,14 @@ namespace DigitDuelist
             }
 
             RectTransform rt = plateGo.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = new Vector2(0.5f, 1f); // Top-Center pivot for clean UI Scale (S/M/L) scaling
             rt.anchoredPosition = anchoredPos;
             rt.sizeDelta = new Vector2(342f, 92f);
 
-            Image img = plateGo.GetComponent<Image>() ?? plateGo.AddComponent<Image>();
+            Image img = plateGo.GetComponent<Image>();
+            if (img == null) img = plateGo.AddComponent<Image>();
             img.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
             img.type = Image.Type.Sliced;
             img.color = Color.white;
@@ -472,9 +528,16 @@ namespace DigitDuelist
 
             EnsureDropShadowChild(rt, "PlateShadow", new Vector2(0f, -4f), new Vector2(12f, 12f), 0.45f);
 
-            // Recessed espresso strip for the character title
-            trimRect = GetOrCreateSubElement(rt, "NameTrimStrip", new Vector2(0f, -21f), new Vector2(312f, 30f));
-            Image trimImg = trimRect.GetComponent<Image>() ?? trimRect.gameObject.AddComponent<Image>();
+            // Recessed espresso strip for the character title (anchored top-center inside the 342x92 plate)
+            trimRect = GetOrCreateSubElement(rt, "NameTrimStrip", new Vector2(0f, -67f), new Vector2(312f, 30f));
+            trimRect.anchorMin = new Vector2(0.5f, 1f);
+            trimRect.anchorMax = new Vector2(0.5f, 1f);
+            trimRect.pivot = new Vector2(0.5f, 0.5f);
+            trimRect.anchoredPosition = new Vector2(0f, -67f);
+            trimRect.sizeDelta = new Vector2(312f, 30f);
+
+            Image trimImg = trimRect.GetComponent<Image>();
+            if (trimImg == null) trimImg = trimRect.gameObject.AddComponent<Image>();
             trimImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
             trimImg.type = Image.Type.Sliced;
             trimImg.color = Color.white;
@@ -482,146 +545,132 @@ namespace DigitDuelist
 
             EnsureCornerRivets(rt, 11f, 11f, 8.5f);
 
-            if (sliderTransform != null)
-            {
-                int minIndex = sliderTransform.GetSiblingIndex();
-                if (plateGo.transform.GetSiblingIndex() > minIndex)
-                {
-                    plateGo.transform.SetSiblingIndex(Mathf.Max(0, minIndex));
-                }
-            }
-
             return rt;
         }
 
-        private void SetHealthGroupPosition(bool isPlayerGroup, Vector2 centerPos)
+        private static void AttachCardElements(RectTransform plateRt, Slider hpSlider, TextMeshProUGUI hpText, RectTransform nameRt)
         {
-            float s = currentHealthPlateScale;
-            Vector3 vecScale = new Vector3(s, s, 1f);
+            if (plateRt == null) return;
 
-            if (isPlayerGroup)
+            if (hpSlider != null)
             {
-                if (playerHealthPlateRect != null)
+                if (hpSlider.transform.parent != plateRt)
                 {
-                    playerHealthPlateRect.anchoredPosition = centerPos;
-                    playerHealthPlateRect.localScale = vecScale;
+                    hpSlider.transform.SetParent(plateRt, false);
                 }
-                if (playerHealthSlider != null)
+                RectTransform sRt = hpSlider.GetComponent<RectTransform>();
+                if (sRt != null)
                 {
-                    RectTransform sRt = playerHealthSlider.GetComponent<RectTransform>();
-                    if (sRt != null)
-                    {
-                        sRt.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
-                        sRt.sizeDelta = new Vector2(304f, 30f);
-                        sRt.localScale = vecScale;
-                    }
+                    sRt.anchorMin = new Vector2(0.5f, 1f);
+                    sRt.anchorMax = new Vector2(0.5f, 1f);
+                    sRt.pivot = new Vector2(0.5f, 0.5f);
+                    sRt.anchoredPosition = new Vector2(0f, -31f);
+                    sRt.sizeDelta = new Vector2(304f, 30f);
+                    sRt.localScale = Vector3.one;
                 }
-                if (playerHealthText != null)
-                {
-                    playerHealthText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
-                    playerHealthText.rectTransform.sizeDelta = new Vector2(292f, 30f);
-                    playerHealthText.rectTransform.localScale = vecScale;
-                }
-                if (playerNameRect != null)
-                {
-                    playerNameRect.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 21f * s);
-                    playerNameRect.sizeDelta = new Vector2(298f, 28f);
-                    playerNameRect.localScale = vecScale;
-                }
+                hpSlider.transform.SetAsLastSibling();
             }
-            else
+
+            if (hpText != null)
             {
-                if (enemyHealthPlateRect != null)
+                if (hpText.transform.parent != plateRt)
                 {
-                    enemyHealthPlateRect.anchoredPosition = centerPos;
-                    enemyHealthPlateRect.localScale = vecScale;
+                    hpText.transform.SetParent(plateRt, false);
                 }
-                if (enemyHealthSlider != null)
+                RectTransform tRt = hpText.rectTransform;
+                tRt.anchorMin = new Vector2(0.5f, 1f);
+                tRt.anchorMax = new Vector2(0.5f, 1f);
+                tRt.pivot = new Vector2(0.5f, 0.5f);
+                tRt.anchoredPosition = new Vector2(0f, -31f);
+                tRt.sizeDelta = new Vector2(292f, 30f);
+                tRt.localScale = Vector3.one;
+                hpText.transform.SetAsLastSibling();
+            }
+
+            if (nameRt != null)
+            {
+                if (nameRt.parent != plateRt)
                 {
-                    RectTransform sRt = enemyHealthSlider.GetComponent<RectTransform>();
-                    if (sRt != null)
-                    {
-                        sRt.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
-                        sRt.sizeDelta = new Vector2(304f, 30f);
-                        sRt.localScale = vecScale;
-                    }
+                    nameRt.SetParent(plateRt, false);
                 }
-                if (enemyHealthText != null)
-                {
-                    enemyHealthText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y + 15f * s);
-                    enemyHealthText.rectTransform.sizeDelta = new Vector2(292f, 30f);
-                    enemyHealthText.rectTransform.localScale = vecScale;
-                }
-                if (enemyNameText != null)
-                {
-                    enemyNameText.rectTransform.anchoredPosition = new Vector2(centerPos.x, centerPos.y - 21f * s);
-                    enemyNameText.rectTransform.sizeDelta = new Vector2(298f, 28f);
-                    enemyNameText.rectTransform.localScale = vecScale;
-                }
+                nameRt.anchorMin = new Vector2(0.5f, 1f);
+                nameRt.anchorMax = new Vector2(0.5f, 1f);
+                nameRt.pivot = new Vector2(0.5f, 0.5f);
+                nameRt.anchoredPosition = new Vector2(0f, -67f);
+                nameRt.sizeDelta = new Vector2(298f, 28f);
+                nameRt.localScale = Vector3.one;
+                nameRt.SetAsLastSibling();
             }
         }
 
-        private void AlignHealthBarsWithCharacters()
+        /// <summary>
+        /// Symmetrically places the elevated Player (Top-Left) and Enemy (Top-Right) status cards
+        /// in the upper canopy zone (~265px below top at 1920x1080), scaling from their Top-Center
+        /// pivots so UI Scale (S/M/L) never clips or collides with the Top HUD or center quiz UI.
+        /// </summary>
+        private void PositionElevatedHealthCards()
         {
-            if (playerHealthSlider == null && enemyHealthSlider == null) return;
-            RectTransform panelRect = (playerHealthSlider != null ? playerHealthSlider.transform.parent : enemyHealthSlider.transform.parent) as RectTransform;
-            if (panelRect == null) return;
+            if (playerHealthPlateRect == null && enemyHealthPlateRect == null) return;
 
-            Camera cam = Camera.main;
-            if (cam == null) return;
-
-            Canvas parentCanvas = panelRect.GetComponentInParent<Canvas>();
-            Camera uiCam = (parentCanvas != null && parentCanvas.renderMode != RenderMode.ScreenSpaceOverlay) ? parentCanvas.worldCamera : null;
-
-            Vector3 playerHeadWorld = new Vector3(-CharacterDuelVisuals.DuelOffsetX, StageBackgroundManager.BattleGroundY + 2.55f, 0f);
-            Vector3 enemyHeadWorld = new Vector3(CharacterDuelVisuals.DuelOffsetX, StageBackgroundManager.BattleGroundY + 2.55f, 0f);
-
-            if (duelController != null)
+            RectTransform panelRect = gameplayPanelRect;
+            if (panelRect == null)
             {
-                if (duelController.PlayerVisuals != null)
-                {
-                    playerHeadWorld = duelController.PlayerVisuals.DefaultWorldPosition + new Vector3(0f, 2.55f, 0f);
-                }
-                if (duelController.EnemyVisuals != null)
-                {
-                    enemyHeadWorld = duelController.EnemyVisuals.DefaultWorldPosition + new Vector3(0f, 2.55f, 0f);
-                }
+                GameObject gpGo = FindScenePanel("Gameplay_Panel");
+                if (gpGo != null) panelRect = gpGo.GetComponent<RectTransform>();
             }
+            if (panelRect == null) return;
 
             float panelWidth = panelRect.rect.width > 100f ? panelRect.rect.width : 1920f;
             float panelHeight = panelRect.rect.height > 100f ? panelRect.rect.height : 1080f;
-            float halfPanelWidth = panelWidth * 0.5f;
 
             SettingsUIThemeBuilder.GetCanvasSafePadding(panelRect, out float safeLeft, out float safeRight, out float safeTop, out _);
 
-            float usableHalfW = Mathf.Max(140f, halfPanelWidth - Mathf.Max(safeLeft, safeRight) - 14f);
-            currentHealthPlateScale = usableHalfW < 540f ? Mathf.Clamp((usableHalfW - 8f) / 362f, 0.54f, 0.96f) : 1.0f;
+            float usableW = Mathf.Max(300f, panelWidth - safeLeft - safeRight);
 
-            float scaledHalfPlate = 171f * currentHealthPlateScale;
-            float minSepFromCenter = usableHalfW < 580f ? (scaledHalfPlate + 10f) : 420f;
-            float maxBoundX = Mathf.Max(minSepFromCenter, Mathf.Min(740f, usableHalfW - scaledHalfPlate));
-            float minY = panelHeight < 860f ? 60f : 72f;
-            float maxY = Mathf.Max(minY + 40f, panelHeight * 0.5f - safeTop - 160f);
-            if (usableHalfW < 480f)
+            // Keep cards generously sized on desktop/tablet and cleanly fitted on narrow/portrait viewports
+            if (usableW < 920f)
             {
-                // Portrait phones: keep plates comfortably below stacked top HUD bar and above characters
-                minY = Mathf.Min(135f, maxY - 10f);
+                currentHealthPlateScale = Mathf.Clamp((usableW * 0.5f - 20f) / 342f, 0.50f, 0.88f);
+            }
+            else if (usableW < 1450f)
+            {
+                currentHealthPlateScale = Mathf.Clamp(usableW / 1450f, 0.78f, 0.96f);
+            }
+            else
+            {
+                currentHealthPlateScale = 1.0f;
             }
 
-            Vector2 playerScreen = RectTransformUtility.WorldToScreenPoint(cam, playerHeadWorld);
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(panelRect, playerScreen, uiCam, out Vector2 playerCanvasPos))
+            Vector3 cardScale = new Vector3(currentHealthPlateScale, currentHealthPlateScale, 1f);
+            float halfPlateWidth = 171f * currentHealthPlateScale;
+            float edgeMargin = Mathf.Clamp(usableW * 0.025f, 16f, 48f);
+            float horizontalOffset = edgeMargin + halfPlateWidth;
+
+            // Symmetrical upper-canopy Y offset: ~265px from top at 1920x1080 (cleanly below Top HUD & above fighters)
+            float topOffset = Mathf.Clamp(panelHeight * 0.245f, 136f, 275f);
+            if (usableW < 920f)
             {
-                playerCanvasPos.x = Mathf.Clamp(playerCanvasPos.x, -maxBoundX, -minSepFromCenter);
-                playerCanvasPos.y = Mathf.Clamp(playerCanvasPos.y + 42f, minY, Mathf.Min(230f, maxY));
-                SetHealthGroupPosition(true, playerCanvasPos);
+                // Portrait/narrow phones have a 2-row top HUD; ensure cards stay cleanly underneath it
+                float topScale = Mathf.Clamp(usableW / 720f, 0.56f, 0.96f);
+                topOffset = Mathf.Max(topOffset, 184f * topScale);
             }
 
-            Vector2 enemyScreen = RectTransformUtility.WorldToScreenPoint(cam, enemyHeadWorld);
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(panelRect, enemyScreen, uiCam, out Vector2 enemyCanvasPos))
+            if (playerHealthPlateRect != null)
             {
-                enemyCanvasPos.x = Mathf.Clamp(enemyCanvasPos.x, minSepFromCenter, maxBoundX);
-                enemyCanvasPos.y = Mathf.Clamp(enemyCanvasPos.y + 42f, minY, Mathf.Min(230f, maxY));
-                SetHealthGroupPosition(false, enemyCanvasPos);
+                playerHealthPlateRect.anchorMin = new Vector2(0f, 1f);
+                playerHealthPlateRect.anchorMax = new Vector2(0f, 1f);
+                playerHealthPlateRect.pivot = new Vector2(0.5f, 1f);
+                playerHealthPlateRect.localScale = cardScale;
+                playerHealthPlateRect.anchoredPosition = new Vector2(safeLeft + horizontalOffset, -(safeTop + topOffset));
+            }
+
+            if (enemyHealthPlateRect != null)
+            {
+                enemyHealthPlateRect.anchorMin = new Vector2(1f, 1f);
+                enemyHealthPlateRect.anchorMax = new Vector2(1f, 1f);
+                enemyHealthPlateRect.pivot = new Vector2(0.5f, 1f);
+                enemyHealthPlateRect.localScale = cardScale;
+                enemyHealthPlateRect.anchoredPosition = new Vector2(-(safeRight + horizontalOffset), -(safeTop + topOffset));
             }
         }
 
@@ -752,11 +801,7 @@ namespace DigitDuelist
                     img.raycastTarget = true;
 
                     Button btn = exitBtnGo.AddComponent<Button>();
-                    btn.onClick.AddListener(() =>
-                    {
-                        InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
-                        dialog.ShowDialog();
-                    });
+                    btn.onClick.AddListener(OpenLeaveDuelModal);
 
                     GameObject lbl = new GameObject("Label", typeof(RectTransform));
                     lbl.transform.SetParent(exitBtnGo.transform, false);
@@ -855,12 +900,16 @@ namespace DigitDuelist
             BindButton("Btn_Mode_MDAS", () => { Debug.Log("[UI] Mode: MDAS selected"); gm?.SelectMDASMode(); }, ButtonActionType.SelectMDAS);
             BindButton("Btn_Mode_Back", () => { Debug.Log("[UI] Mode Selection: Back to Main Menu"); gm?.OnBackToMainMenuFromModeSelect(); }, ButtonActionType.BackToMainMenuFromMode);
 
-            // Gameplay HUD & Pause Menu
-            BindButton("Btn_HUD_Pause", () => gm?.PauseGame(), ButtonActionType.PauseGame);
-            BindButton("Btn_Resume", () => gm?.ResumeGame(), ButtonActionType.ResumeGame);
+            // Gameplay HUD & Pause Menu (PAUSE, EXIT, and Esc route into the unified LEAVE DUEL? modal stack)
+            BindButton("Btn_HUD_Pause", OpenLeaveDuelModal, ButtonActionType.PauseGame);
+            BindButton("Btn_Resume", ResumeBattleFromModalStack, ButtonActionType.ResumeGame);
             BindButton("Btn_Save", () => gm?.OnPauseMenuSavePressed(), ButtonActionType.SaveGame);
-            BindButton("Btn_PauseSettings", () => gm?.OnSettingsButtonPressed(), ButtonActionType.OpenSettings);
-            BindButton("Btn_QuitToMenu", () => gm?.OnPauseMenuQuitToMainMenuPressed(), ButtonActionType.QuitToMainMenuFromPause);
+            BindButton("Btn_PauseSettings", OpenBattleSettings, ButtonActionType.OpenSettings);
+            BindButton("Btn_QuitToMenu", () =>
+            {
+                ClearBattleModalStack();
+                gm?.OnPauseMenuQuitToMainMenuPressed();
+            }, ButtonActionType.QuitToMainMenuFromPause);
 
             // Settings (SettingsMenuUI dynamically builds its own Close button when opened)
             BindButton("Btn_SettingsBack", () => gm?.CloseSettings(), ButtonActionType.CloseSettings, optional: true);
@@ -881,12 +930,8 @@ namespace DigitDuelist
             BindButton("Btn_Preset_Adventurer", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Adventurer), ButtonActionType.SetPresetAdventurer, optional: true);
             BindButton("Btn_Preset_Master", () => GameModeManager.Instance?.SetDifficultyPreset(AgeDifficultyPreset.Master), ButtonActionType.SetPresetMaster, optional: true);
 
-            // In-Game Exit with Save/Quit options
-            BindButton("Btn_HUD_Exit", () =>
-            {
-                InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
-                dialog.ShowDialog();
-            }, optional: true);
+            // In-Game Exit with Save/Quit/Settings/Resume options
+            BindButton("Btn_HUD_Exit", OpenLeaveDuelModal, optional: true);
 
             // Re-sync spell button charge counts & interactable states after BindButton runs
             RefreshAllSpellChargeUI();
@@ -1158,7 +1203,14 @@ namespace DigitDuelist
         {
             if (playerHealthPlateRect == null) return;
 
-            RectTransform stripRt = GetOrCreateSubElement(playerHealthPlateRect, "PlayerStatsStrip", new Vector2(0f, -58f), new Vector2(328f, 24f));
+            RectTransform stripRt = GetOrCreateSubElement(playerHealthPlateRect, "PlayerStatsStrip", new Vector2(0f, -106f), new Vector2(328f, 24f));
+            stripRt.anchorMin = new Vector2(0.5f, 1f);
+            stripRt.anchorMax = new Vector2(0.5f, 1f);
+            stripRt.pivot = new Vector2(0.5f, 0.5f);
+            stripRt.anchoredPosition = new Vector2(0f, -106f);
+            stripRt.sizeDelta = new Vector2(328f, 24f);
+            stripRt.localScale = Vector3.one;
+
             Image stripImg = stripRt.GetComponent<Image>();
             if (stripImg == null) stripImg = stripRt.gameObject.AddComponent<Image>();
             stripImg.sprite = SettingsUIThemeBuilder.RecessedInteriorSprite;
@@ -1200,7 +1252,12 @@ namespace DigitDuelist
 
             if (levelBadgeText != null) SyncTextWithShadow(levelBadgeText, levelBadgeShadow, $"Level {data.currentLevel}");
             if (modeBadgeText != null) SyncTextWithShadow(modeBadgeText, modeBadgeShadow, $"Mode: {data.chosenMode}");
-            if (scoreText != null) SyncTextWithShadow(scoreText, scoreTextShadow, $"Score: {data.score:N0}");
+            if (scoreText != null)
+            {
+                SyncTextWithShadow(scoreText, scoreTextShadow, $"Score: {data.score:N0}");
+                ScoreTierConfig tierCfg = practiceBreakController != null ? practiceBreakController.TierConfig : null;
+                ScoreTierStyler.ApplyToHudScorePlaque(data.score, hudScoreTierRimImage, hudScoreTierMedalImage, scoreText, tierCfg);
+            }
 
             if (playerStatsHudText == null && playerHealthPlateRect != null)
             {
@@ -1299,11 +1356,385 @@ namespace DigitDuelist
             }
         }
 
+        #region Mid-Battle Modal Stack & Esc Routing
+
+        /// <summary>
+        /// Ensures any active modal renders above Gameplay_Panel / battle HUD while staying
+        /// directly beneath ScreenBrightnessOverlay so live Brightness adjustments affect the whole view.
+        /// </summary>
+        public static void EnsureModalLayerOrder(Transform modalTransform)
+        {
+            if (modalTransform == null || modalTransform.parent == null) return;
+
+            Transform canvasParent = modalTransform.parent;
+            modalTransform.SetAsLastSibling();
+
+            Transform brightnessOverlay = canvasParent.Find("ScreenBrightnessOverlay");
+            if (brightnessOverlay != null && brightnessOverlay != modalTransform)
+            {
+                brightnessOverlay.SetAsLastSibling();
+            }
+        }
+
+        private SettingsMenuUI ResolveSettingsMenuUI()
+        {
+            GameObject panelGo = gameManager != null && gameManager.SettingsPanel != null
+                ? gameManager.SettingsPanel
+                : FindScenePanel("Settings_Panel");
+            return SettingsMenuUI.EnsureInstance(panelGo);
+        }
+
+        /// <summary>
+        /// Opens the mid-battle LEAVE DUEL? modal (EXIT button or Esc during duel) and pauses combat.
+        /// </summary>
+        public void OpenLeaveDuelModal()
+        {
+            if (gameManager != null && gameManager.CurrentState != GameState.Gameplay && gameManager.CurrentState != GameState.Paused)
+            {
+                return;
+            }
+
+            if (battleModalStack.Count > 0 && battleModalStack.Peek() == BattleModalType.LeaveDuel)
+            {
+                return;
+            }
+
+            // Close PauseMenu_Panel if transitioning directly from it
+            GameObject pauseGo = FindScenePanel("PauseMenu_Panel");
+            if (pauseGo != null) pauseGo.SetActive(false);
+
+            battleModalStack.Clear();
+            battleModalStack.Push(BattleModalType.LeaveDuel);
+            Time.timeScale = 0f;
+
+            InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
+            dialog.OnSettingsRequested -= OpenBattleSettings;
+            dialog.OnSettingsRequested += OpenBattleSettings;
+            dialog.OnResumeRequested -= ResumeBattleFromModalStack;
+            dialog.OnResumeRequested += ResumeBattleFromModalStack;
+            dialog.ShowDialog(freezeTime: true);
+        }
+
+        /// <summary>
+        /// Opens the mid-battle PAUSE modal (PAUSE button) over the dimmed battle scene and pauses combat.
+        /// </summary>
+        public void OpenPauseModal()
+        {
+            if (gameManager != null && gameManager.CurrentState != GameState.Gameplay && gameManager.CurrentState != GameState.Paused)
+            {
+                return;
+            }
+
+            if (InGameExitDialog.Instance != null && InGameExitDialog.Instance.IsOpen)
+            {
+                InGameExitDialog.Instance.HideImmediate(resumeTime: false);
+            }
+
+            battleModalStack.Clear();
+            battleModalStack.Push(BattleModalType.PauseMenu);
+            Time.timeScale = 0f;
+
+            if (gameManager != null && gameManager.CurrentState != GameState.Paused)
+            {
+                gameManager.ChangeState(GameState.Paused);
+            }
+            else
+            {
+                ShowPausePanelAnimated();
+            }
+        }
+
+        /// <summary>
+        /// Pushes the reusable Settings modal onto the battle modal stack while hiding the
+        /// underlying Pause / Leave Duel modal and keeping combat strictly paused.
+        /// </summary>
+        public void OpenBattleSettings()
+        {
+            if (battleModalStack.Count > 0 && battleModalStack.Peek() == BattleModalType.Settings)
+            {
+                return;
+            }
+
+            // Ensure an underlying pause modal is on the stack so closing Settings returns to it
+            if (battleModalStack.Count == 0)
+            {
+                if (gameManager != null && gameManager.CurrentState == GameState.Paused)
+                {
+                    battleModalStack.Push(BattleModalType.PauseMenu);
+                }
+                else
+                {
+                    battleModalStack.Push(BattleModalType.LeaveDuel);
+                }
+            }
+
+            BattleModalType underlying = battleModalStack.Peek();
+            Time.timeScale = 0f;
+
+            if (underlying == BattleModalType.LeaveDuel && InGameExitDialog.Instance != null)
+            {
+                InGameExitDialog.Instance.HideImmediate(resumeTime: false);
+            }
+            else if (underlying == BattleModalType.PauseMenu)
+            {
+                GameObject pauseGo = FindScenePanel("PauseMenu_Panel");
+                if (pauseGo != null) pauseGo.SetActive(false);
+            }
+
+            battleModalStack.Push(BattleModalType.Settings);
+
+            SettingsMenuUI settingsUi = ResolveSettingsMenuUI();
+            if (settingsUi != null)
+            {
+                settingsUi.OpenSettings(isInBattle: true, onClose: OnBattleSettingsClosed);
+            }
+        }
+
+        /// <summary>
+        /// Opens the reusable Settings modal from Main Menu (non-battle context).
+        /// </summary>
+        public void OpenMainMenuSettings()
+        {
+            SettingsMenuUI settingsUi = ResolveSettingsMenuUI();
+            if (settingsUi != null)
+            {
+                settingsUi.OpenSettings(isInBattle: false, onClose: () =>
+                {
+                    if (gameManager != null && gameManager.CurrentState == GameState.Settings)
+                    {
+                        gameManager.CloseSettings();
+                    }
+                });
+            }
+        }
+
+        private void OnBattleSettingsClosed()
+        {
+            if (battleModalStack.Count > 0 && battleModalStack.Peek() == BattleModalType.Settings)
+            {
+                battleModalStack.Pop();
+            }
+
+            // Keep battle paused while returning to the underlying Pause / Leave Duel modal
+            Time.timeScale = 0f;
+
+            if (battleModalStack.Count > 0)
+            {
+                BattleModalType returnTarget = battleModalStack.Peek();
+                if (returnTarget == BattleModalType.LeaveDuel)
+                {
+                    InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
+                    dialog.ShowDialog(freezeTime: true);
+                }
+                else if (returnTarget == BattleModalType.PauseMenu)
+                {
+                    ShowPausePanelAnimated();
+                }
+            }
+            else
+            {
+                ResumeBattleFromModalStack();
+            }
+        }
+
+        /// <summary>
+        /// Closes the active mid-battle pause modal and resumes the duel cleanly.
+        /// </summary>
+        public void ResumeBattleFromModalStack()
+        {
+            if (SettingsMenuUI.Instance != null && SettingsMenuUI.Instance.IsOpen && SettingsMenuUI.Instance.IsInBattleContext)
+            {
+                SettingsMenuUI.Instance.CloseImmediate();
+            }
+
+            bool wasLeaveDuel = battleModalStack.Count > 0 && battleModalStack.Peek() == BattleModalType.LeaveDuel;
+            battleModalStack.Clear();
+
+            bool eyeCareActive = EyeCareReminderManager.Instance != null && EyeCareReminderManager.Instance.IsReminderActive;
+
+            if (wasLeaveDuel && InGameExitDialog.Instance != null && InGameExitDialog.Instance.IsOpen)
+            {
+                InGameExitDialog.Instance.HideDialog(resumeTime: !eyeCareActive, onClosed: () =>
+                {
+                    if (gameManager != null && gameManager.CurrentState == GameState.Paused)
+                    {
+                        gameManager.ChangeState(GameState.Gameplay);
+                    }
+                    if (!eyeCareActive) Time.timeScale = 1f;
+                });
+                return;
+            }
+
+            if (InGameExitDialog.Instance != null)
+            {
+                InGameExitDialog.Instance.HideImmediate(resumeTime: false);
+            }
+
+            GameObject pauseGo = FindScenePanel("PauseMenu_Panel");
+            if (pauseGo != null) pauseGo.SetActive(false);
+
+            if (gameManager != null && gameManager.CurrentState != GameState.Gameplay)
+            {
+                gameManager.ChangeState(GameState.Gameplay);
+            }
+
+            if (!eyeCareActive)
+            {
+                Time.timeScale = 1f;
+            }
+        }
+
+        /// <summary>
+        /// Clears the mid-battle modal stack immediately (used on quit to menu, victory, or defeat).
+        /// </summary>
+        public void ClearBattleModalStack()
+        {
+            battleModalStack.Clear();
+
+            if (pauseModalAnimCoroutine != null)
+            {
+                StopCoroutine(pauseModalAnimCoroutine);
+                pauseModalAnimCoroutine = null;
+            }
+
+            if (InGameExitDialog.Instance != null)
+            {
+                InGameExitDialog.Instance.HideImmediate(resumeTime: false);
+            }
+
+            if (SettingsMenuUI.Instance != null && SettingsMenuUI.Instance.IsInBattleContext)
+            {
+                SettingsMenuUI.Instance.CloseImmediate();
+            }
+        }
+
+        /// <summary>
+        /// Centralized Escape key router respecting the modal stack:
+        /// Settings -> Pause/Leave Duel (stays paused) -> Gameplay (resumes duel).
+        /// </summary>
+        public void HandleEscapeInput()
+        {
+            // Do not bypass an active 20-second Eye Care Break screen with Esc
+            if (EyeCareReminderManager.Instance != null && EyeCareReminderManager.Instance.IsReminderActive)
+            {
+                return;
+            }
+
+            if (battleModalStack.Count > 0)
+            {
+                BattleModalType top = battleModalStack.Peek();
+                if (top == BattleModalType.Settings)
+                {
+                    SettingsMenuUI settingsUi = ResolveSettingsMenuUI();
+                    if (settingsUi != null)
+                    {
+                        KidAudioManager.Instance?.PlayButtonClick();
+                        settingsUi.CloseSettings();
+                    }
+                    else
+                    {
+                        OnBattleSettingsClosed();
+                    }
+                }
+                else
+                {
+                    KidAudioManager.Instance?.PlayButtonClick();
+                    ResumeBattleFromModalStack();
+                }
+                return;
+            }
+
+            if (gameManager == null) return;
+
+            switch (gameManager.CurrentState)
+            {
+                case GameState.Gameplay:
+                    OpenLeaveDuelModal();
+                    break;
+
+                case GameState.Paused:
+                    ResumeBattleFromModalStack();
+                    break;
+
+                case GameState.Settings:
+                    SettingsMenuUI settingsUi = ResolveSettingsMenuUI();
+                    if (settingsUi != null && settingsUi.IsOpen)
+                    {
+                        KidAudioManager.Instance?.PlayButtonClick();
+                        settingsUi.CloseSettings();
+                    }
+                    else
+                    {
+                        gameManager.CloseSettings();
+                    }
+                    break;
+
+                case GameState.ModeSelection:
+                    gameManager.OnBackToMainMenuFromModeSelect();
+                    break;
+            }
+        }
+
+        private void ShowPausePanelAnimated()
+        {
+            GameObject pauseGo = FindScenePanel("PauseMenu_Panel");
+            if (pauseGo == null) return;
+
+            pauseGo.SetActive(true);
+            StylePausePanel();
+            EnsureModalLayerOrder(pauseGo.transform);
+            ApplyResponsiveLayoutsIfNeeded(force: true);
+
+            CanvasGroup cg = pauseGo.GetComponent<CanvasGroup>();
+            if (cg == null) cg = pauseGo.AddComponent<CanvasGroup>();
+
+            if (pauseModalAnimCoroutine != null) StopCoroutine(pauseModalAnimCoroutine);
+            pauseModalAnimCoroutine = StartCoroutine(AnimatePausePanelOpenRoutine(cg, pauseModalCardRect));
+        }
+
+        private IEnumerator AnimatePausePanelOpenRoutine(CanvasGroup cg, RectTransform cardRt)
+        {
+            bool calm = SettingsManager.Instance != null && SettingsManager.Instance.ReduceScreenEffects;
+            float elapsed = 0f;
+            float duration = calm ? 0.16f : 0.20f;
+
+            Vector3 endScale = cardRt != null ? cardRt.localScale : Vector3.one;
+            Vector3 startScale = calm ? endScale : endScale * 0.88f;
+
+            if (cardRt != null) cardRt.localScale = startScale;
+            if (cg != null) cg.alpha = 0f;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+
+                if (cg != null) cg.alpha = calm ? t : Mathf.Clamp01(t * 1.45f);
+                if (!calm && cardRt != null)
+                {
+                    float easeOut = Mathf.Sin(t * Mathf.PI * 0.5f);
+                    cardRt.localScale = Vector3.Lerp(startScale, endScale, easeOut);
+                }
+                yield return null;
+            }
+
+            if (cg != null) cg.alpha = 1f;
+            if (cardRt != null) cardRt.localScale = endScale;
+            pauseModalAnimCoroutine = null;
+        }
+
+        #endregion
+
         private void HandleStateChanged(GameState state)
         {
             SetupAllButtonListeners();
 
             PlayerData data = gameManager != null ? gameManager.CurrentPlayerData : null;
+
+            if (state == GameState.MainMenu || state == GameState.ModeSelection || state == GameState.LevelComplete || state == GameState.GameOver)
+            {
+                ClearBattleModalStack();
+            }
 
             if (state == GameState.Gameplay)
             {
@@ -1313,7 +1744,27 @@ namespace DigitDuelist
             }
             else if (state == GameState.Paused)
             {
-                StylePausePanel();
+                if (battleModalStack.Count == 0)
+                {
+                    battleModalStack.Push(BattleModalType.PauseMenu);
+                }
+                ShowPausePanelAnimated();
+            }
+            else if (state == GameState.Settings)
+            {
+                StyleSettingsPanel();
+                bool isInBattle = gameManager != null && gameManager.IsInBattleContext;
+                SettingsMenuUI settingsUi = ResolveSettingsMenuUI();
+                if (settingsUi != null)
+                {
+                    settingsUi.OpenSettings(isInBattle: isInBattle, onClose: () =>
+                    {
+                        if (gameManager != null && gameManager.CurrentState == GameState.Settings)
+                        {
+                            gameManager.CloseSettings();
+                        }
+                    });
+                }
             }
             else if (state == GameState.LevelComplete)
             {
@@ -1331,18 +1782,15 @@ namespace DigitDuelist
             else if (state == GameState.GameOver)
             {
                 StyleGameOverPanel();
-                if (gameOverScoreText != null && data != null)
-                {
-                    gameOverScoreText.text = $"FINAL SCORE\n<size=28><b>{data.score:N0}</b></size>";
-                }
-
-                if (gameOverLevelText != null && data != null)
+                if (practiceBreakController != null && data != null)
                 {
                     int consolationXp = duelController != null ? duelController.LastConsolationXpAwarded : 0;
-                    string xpLine = consolationXp > 0
-                        ? $"\n<size=15>+{consolationXp} XP  ({data.xp}/{data.xpToNextLevel})</size>"
-                        : $"\n<size=15>XP: {data.xp}/{data.xpToNextLevel}</size>";
-                    gameOverLevelText.text = $"PROGRESS\n<size=24><b>Level {data.currentLevel}</b></size>{xpLine}";
+                    practiceBreakController.PresentSummary(
+                        data.score,
+                        data.currentLevel,
+                        data.xp,
+                        data.xpToNextLevel,
+                        consolationXp);
                 }
             }
 
@@ -1369,115 +1817,11 @@ namespace DigitDuelist
             GameObject panelGo = FindScenePanel("GameOver_Panel");
             if (panelGo == null) return;
 
-            defeatModalCardRect = BuildUniformWoodenModalShell(
-                panelGo,
-                "DefeatModalCard",
-                new Vector2(580f, 540f),
-                "PRACTICE BREAK",
-                "TitleText",
-                out RectTransform titlePlaqueRt);
-
-            Transform subTrans = FindChildRecursive(panelGo.transform, "SubtitleText");
-            if (subTrans != null)
+            practiceBreakController = PracticeBreakModalController.EnsureInstance(panelGo);
+            if (practiceBreakController != null)
             {
-                subTrans.SetParent(defeatModalCardRect, false);
-                RectTransform rt = subTrans.GetComponent<RectTransform>();
-                rt.anchoredPosition = new Vector2(0f, 168f);
-                rt.sizeDelta = new Vector2(510f, 44f);
-
-                TextMeshProUGUI tmp = subTrans.GetComponent<TextMeshProUGUI>();
-                if (tmp != null)
-                {
-                    tmp.text = "Great effort! Review your math steps and try again.";
-                    tmp.fontSize = 19f;
-                    tmp.fontStyle = FontStyles.Bold;
-                    tmp.alignment = TextAlignmentOptions.Center;
-                    tmp.raycastTarget = false;
-                    SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
-                }
+                defeatModalCardRect = practiceBreakController.ModalCardRect;
             }
-
-            // Recessed stats tray (#23140B wood slot)
-            RectTransform statsTray = GetOrCreateSubElement(defeatModalCardRect, "BattleReportTray", new Vector2(0f, 76f), new Vector2(500f, 114f));
-            Image trayImg = statsTray.GetComponent<Image>() ?? statsTray.gameObject.AddComponent<Image>();
-            trayImg.sprite = SettingsUIThemeBuilder.WoodenBarTroughSprite;
-            trayImg.type = Image.Type.Sliced;
-            trayImg.color = Color.white;
-            trayImg.raycastTarget = false;
-
-            if (gameOverScoreText != null)
-            {
-                gameOverScoreText.transform.SetParent(statsTray, false);
-                gameOverScoreText.rectTransform.anchoredPosition = new Vector2(-120f, 0f);
-                gameOverScoreText.rectTransform.sizeDelta = new Vector2(220f, 88f);
-                gameOverScoreText.fontSize = 20f;
-                gameOverScoreText.fontStyle = FontStyles.Bold;
-                gameOverScoreText.alignment = TextAlignmentOptions.Center;
-                gameOverScoreText.raycastTarget = false;
-                SettingsUIThemeBuilder.ApplyReadableFontStyle(gameOverScoreText, Color.white, 0f);
-            }
-
-            if (gameOverLevelText != null)
-            {
-                gameOverLevelText.transform.SetParent(statsTray, false);
-                gameOverLevelText.rectTransform.anchoredPosition = new Vector2(120f, 0f);
-                gameOverLevelText.rectTransform.sizeDelta = new Vector2(220f, 88f);
-                gameOverLevelText.fontSize = 20f;
-                gameOverLevelText.fontStyle = FontStyles.Bold;
-                gameOverLevelText.alignment = TextAlignmentOptions.Center;
-                gameOverLevelText.raycastTarget = false;
-                SettingsUIThemeBuilder.ApplyReadableFontStyle(gameOverLevelText, Color.white, 0f);
-            }
-
-            // Wooden tip strip
-            RectTransform tipBox = GetOrCreateSubElement(defeatModalCardRect, "EncouragementTipBox", new Vector2(0f, -12f), new Vector2(500f, 40f));
-            Image tipImg = tipBox.GetComponent<Image>() ?? tipBox.gameObject.AddComponent<Image>();
-            tipImg.sprite = SettingsUIThemeBuilder.PlankCardSprite;
-            tipImg.type = Image.Type.Sliced;
-            tipImg.color = Color.white;
-            tipImg.raycastTarget = false;
-
-            Transform tipTextTrans = tipBox.Find("TipText");
-            TextMeshProUGUI tipTmp = tipTextTrans != null ? tipTextTrans.GetComponent<TextMeshProUGUI>() : null;
-            if (tipTmp == null)
-            {
-                GameObject tipGo = new GameObject("TipText", typeof(RectTransform));
-                tipGo.transform.SetParent(tipBox, false);
-                RectTransform tRt = tipGo.GetComponent<RectTransform>();
-                tRt.anchorMin = Vector2.zero;
-                tRt.anchorMax = Vector2.one;
-                tRt.offsetMin = new Vector2(12f, 0f);
-                tRt.offsetMax = new Vector2(-12f, 0f);
-                tipTmp = tipGo.AddComponent<TextMeshProUGUI>();
-            }
-            tipTmp.text = "Tip: Accuracy beats speed — take your time!";
-            tipTmp.fontSize = 17f;
-            tipTmp.fontStyle = FontStyles.Bold;
-            tipTmp.alignment = TextAlignmentOptions.Center;
-            tipTmp.raycastTarget = false;
-            SettingsUIThemeBuilder.ApplyReadableFontStyle(tipTmp, Color.white, 0f);
-
-            Button retryBtn = FindButtonRecursively("Btn_Retry");
-            if (retryBtn != null)
-            {
-                retryBtn.transform.SetParent(defeatModalCardRect, false);
-                RectTransform rRt = retryBtn.GetComponent<RectTransform>();
-                rRt.anchoredPosition = new Vector2(0f, -86f);
-                rRt.sizeDelta = new Vector2(390f, 62f);
-                StyleActionPlankButton(retryBtn, SettingsUIThemeBuilder.WoodResumePlankSprite, SettingsUIThemeBuilder.SettingIconType.Refresh, "TRY AGAIN", Color.white, 24f, 1.02f, 0.95f);
-            }
-
-            Button menuBtn = FindButtonRecursively("Btn_GameOverMenu");
-            if (menuBtn != null)
-            {
-                menuBtn.transform.SetParent(defeatModalCardRect, false);
-                RectTransform mRt = menuBtn.GetComponent<RectTransform>();
-                mRt.anchoredPosition = new Vector2(0f, -162f);
-                mRt.sizeDelta = new Vector2(360f, 58f);
-                StyleActionPlankButton(menuBtn, SettingsUIThemeBuilder.RivetedWoodPlankSprite, SettingsUIThemeBuilder.SettingIconType.BackArrow, "MAIN MENU", Color.white, 22f, 1.02f, 0.95f);
-            }
-
-            if (titlePlaqueRt != null) titlePlaqueRt.SetAsLastSibling();
         }
 
         private void StylePostLevelPanel()
@@ -1645,11 +1989,11 @@ namespace DigitDuelist
 
         private void StyleGameplayHUD()
         {
-            Transform gameplayPanel = playerHealthSlider != null ? playerHealthSlider.transform.parent : null;
-            if (gameplayPanel == null)
+            GameObject gpGo = FindScenePanel("Gameplay_Panel");
+            Transform gameplayPanel = gpGo != null ? gpGo.transform : null;
+            if (gameplayPanel == null && playerHealthSlider != null)
             {
-                GameObject gpGo = FindScenePanel("Gameplay_Panel");
-                if (gpGo != null) gameplayPanel = gpGo.transform;
+                gameplayPanel = playerHealthSlider.transform.parent;
             }
             if (gameplayPanel == null) return;
             gameplayPanelRect = gameplayPanel as RectTransform;
@@ -1681,23 +2025,49 @@ namespace DigitDuelist
                 18.5f,
                 ref modeBadgeShadow);
 
-            // 2. Top-Center Score Plaque (+ Streak Ribbon underneath)
+            // 2. Top-Center Score Plaque (+ Live Bronze/Silver/Gold Tier Accent + Streak Ribbon underneath)
             topCenterScorePlaqueRect = GetOrCreateTopHudPlaque(
                 gameplayPanel,
                 "TopCenterScorePlaque",
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -18f),
-                new Vector2(292f, 56f));
+                new Vector2(312f, 56f));
+
+            // Subtle metallic tier rim around the Score HUD pill
+            RectTransform rimRt = GetOrCreateSubElement(topCenterScorePlaqueRect, "ScoreTierRim", Vector2.zero, Vector2.zero);
+            rimRt.anchorMin = Vector2.zero;
+            rimRt.anchorMax = Vector2.one;
+            rimRt.offsetMin = new Vector2(2f, 2f);
+            rimRt.offsetMax = new Vector2(-2f, -2f);
+            hudScoreTierRimImage = rimRt.GetComponent<Image>();
+            if (hudScoreTierRimImage == null) hudScoreTierRimImage = rimRt.gameObject.AddComponent<Image>();
+            hudScoreTierRimImage.raycastTarget = false;
+
+            // Live Bronze / Silver / Gold medal emblem inside Score HUD pill
+            RectTransform medalRt = GetOrCreateSubElement(topCenterScorePlaqueRect, "ScoreTierMedal", new Vector2(28f, 0f), new Vector2(24f, 24f));
+            medalRt.anchorMin = new Vector2(0f, 0.5f);
+            medalRt.anchorMax = new Vector2(0f, 0.5f);
+            medalRt.pivot = new Vector2(0.5f, 0.5f);
+            medalRt.anchoredPosition = new Vector2(28f, 0f);
+            medalRt.sizeDelta = new Vector2(24f, 24f);
+            hudScoreTierMedalImage = medalRt.GetComponent<Image>();
+            if (hudScoreTierMedalImage == null) hudScoreTierMedalImage = medalRt.gameObject.AddComponent<Image>();
+            hudScoreTierMedalImage.preserveAspect = true;
+            hudScoreTierMedalImage.raycastTarget = false;
 
             StyleTopBadgeLabel(
                 scoreText,
                 topCenterScorePlaqueRect,
-                Vector2.zero,
-                new Vector2(252f, 40f),
+                new Vector2(12f, 0f),
+                new Vector2(240f, 40f),
                 Color.white,
-                26f,
+                25f,
                 ref scoreTextShadow);
+
+            int currentHudScore = (gameManager != null && gameManager.CurrentPlayerData != null) ? gameManager.CurrentPlayerData.score : 0;
+            ScoreTierConfig hudTierCfg = practiceBreakController != null ? practiceBreakController.TierConfig : null;
+            ScoreTierStyler.ApplyToHudScorePlaque(currentHudScore, hudScoreTierRimImage, hudScoreTierMedalImage, scoreText, hudTierCfg);
 
             if (streakText != null)
             {
@@ -1866,6 +2236,12 @@ namespace DigitDuelist
                     choiceButtonTextShadows[i] = numShadow;
                     numTmp.transform.SetAsLastSibling();
                 }
+            }
+
+            // Preserve user's chosen Quiz Text Size setting across HUD re-styles
+            if (SettingsManager.Instance != null)
+            {
+                ApplyTextSize(SettingsManager.Instance.TextSizeIndex);
             }
 
             ApplyResponsiveLayoutsIfNeeded(force: true);
@@ -2304,9 +2680,10 @@ namespace DigitDuelist
             lastSafeArea = safeArea;
 
             // 1. Scale Pause / Victory / Defeat modal cards proportionally inside safe bounds
-            FitModalCard(pauseModalCardRect, new Vector2(510f, 520f), 26f);
+            if (pauseModalAnimCoroutine == null) FitModalCard(pauseModalCardRect, new Vector2(510f, 520f), 26f);
             FitModalCard(victoryModalCardRect, new Vector2(580f, 540f), 26f);
-            FitModalCard(defeatModalCardRect, new Vector2(580f, 540f), 26f);
+            if (practiceBreakController != null) practiceBreakController.FitModalToViewport();
+            else FitModalCard(defeatModalCardRect, PracticeBreakModalController.BaseCardSize, 26f);
 
             // 2. Responsive Top HUD & Center Quiz Block on Gameplay_Panel
             if (gameplayPanelRect != null)
@@ -2402,6 +2779,8 @@ namespace DigitDuelist
                 {
                     flipper.SetResponsiveLayout(currentChoiceLayoutScale, currentChoiceYOffset);
                 }
+
+                PositionElevatedHealthCards();
             }
         }
 

@@ -56,6 +56,10 @@ namespace DigitDuelist
         public GameState PreviousState => previousState;
         public PlayerData CurrentPlayerData => currentPlayerData;
         public GameObject SettingsPanel => settingsPanel;
+        public bool IsInBattleContext =>
+            currentState == GameState.Gameplay ||
+            currentState == GameState.Paused ||
+            (currentState == GameState.Settings && (previousState == GameState.Gameplay || previousState == GameState.Paused));
 
         private void Awake()
         {
@@ -86,10 +90,14 @@ namespace DigitDuelist
 
         private void Update()
         {
-            // Allow toggling Pause via Escape key during Gameplay or Paused
+            // Route Escape through UIManager's modal stack so Pause / Leave Duel / Settings unwind cleanly
             if (GameInput.GetKeyDown(KeyCode.Escape))
             {
-                if (currentState == GameState.Gameplay)
+                if (UIManager.Instance != null)
+                {
+                    UIManager.Instance.HandleEscapeInput();
+                }
+                else if (currentState == GameState.Gameplay)
                 {
                     InGameExitDialog dialog = InGameExitDialog.EnsureInstance();
                     dialog.ShowDialog();
@@ -119,8 +127,8 @@ namespace DigitDuelist
                 else if (GameInput.GetKeyDown(KeyCode.B)) OnBackToMainMenuFromModeSelect();
             }
 
-            // Debug Shortcut: Press 'L' during Gameplay to jump directly to Level 5 Boss!
-            if (GameInput.GetKeyDown(KeyCode.L) && currentState == GameState.Gameplay)
+            // Debug Shortcut: Press 'L' during active unpaused Gameplay to jump directly to Level 5 Boss!
+            if (GameInput.GetKeyDown(KeyCode.L) && currentState == GameState.Gameplay && !UIManager.IsBattleModalOpen)
             {
                 if (currentPlayerData != null)
                 {
@@ -178,9 +186,16 @@ namespace DigitDuelist
         /// </summary>
         private void UpdateUIPanels()
         {
-            if (mainMenuPanel != null) mainMenuPanel.SetActive(currentState == GameState.MainMenu);
+            bool keepGameplayVisible = currentState == GameState.Gameplay
+                || currentState == GameState.Paused
+                || (currentState == GameState.Settings && (previousState == GameState.Gameplay || previousState == GameState.Paused));
+
+            bool keepMainMenuVisible = currentState == GameState.MainMenu
+                || (currentState == GameState.Settings && previousState == GameState.MainMenu);
+
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(keepMainMenuVisible);
             if (gameModePanel != null) gameModePanel.SetActive(currentState == GameState.ModeSelection);
-            if (gameplayPanel != null) gameplayPanel.SetActive(currentState == GameState.Gameplay);
+            if (gameplayPanel != null) gameplayPanel.SetActive(keepGameplayVisible);
             if (pauseMenuPanel != null) pauseMenuPanel.SetActive(currentState == GameState.Paused);
             if (postLevelPanel != null) postLevelPanel.SetActive(currentState == GameState.LevelComplete);
             if (settingsPanel != null) settingsPanel.SetActive(currentState == GameState.Settings);
@@ -246,6 +261,15 @@ namespace DigitDuelist
 
         public void OnSettingsButtonPressed()
         {
+            if (currentState == GameState.Paused || UIManager.IsBattleModalOpen)
+            {
+                if (UIManager.Instance != null)
+                {
+                    UIManager.Instance.OpenBattleSettings();
+                    return;
+                }
+            }
+
             previousState = currentState;
             ChangeState(GameState.Settings);
         }
@@ -307,11 +331,21 @@ namespace DigitDuelist
 
         public void PauseGame()
         {
+            if (UIManager.Instance != null)
+            {
+                UIManager.Instance.OpenLeaveDuelModal();
+                return;
+            }
             ChangeState(GameState.Paused);
         }
 
         public void ResumeGame()
         {
+            if (UIManager.Instance != null && UIManager.IsBattleModalOpen)
+            {
+                UIManager.Instance.ResumeBattleFromModalStack();
+                return;
+            }
             ChangeState(GameState.Gameplay);
         }
 

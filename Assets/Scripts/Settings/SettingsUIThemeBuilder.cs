@@ -1796,7 +1796,10 @@ namespace DigitDuelist
                 isPressed = false;
                 return;
             }
-            float targetMult = isPressed ? pressScale : (isHovered ? hoverScale : 1f);
+            bool calm = SettingsManager.Instance != null && SettingsManager.Instance.ReduceScreenEffects;
+            float effectiveHover = calm ? 1f : hoverScale;
+            float effectivePress = calm ? Mathf.Lerp(1f, pressScale, 0.4f) : pressScale;
+            float targetMult = isPressed ? effectivePress : (isHovered ? effectiveHover : 1f);
             Vector3 target = baseScale * targetMult;
             if ((transform.localScale - target).sqrMagnitude > 0.00001f)
             {

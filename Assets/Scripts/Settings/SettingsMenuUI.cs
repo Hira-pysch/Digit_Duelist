@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -21,9 +23,24 @@ namespace DigitDuelist
 
         // Structural references
         private GameObject settingsRootPanel;
+        private CanvasGroup modalCanvasGroup;
         private RectTransform cardContainer;
         private ScrollRect settingsScrollRect;
         private Vector2 lastViewportSize;
+        private float currentFitScale = 1f;
+        private bool isAnimating;
+        private bool isClosing;
+        private bool isInBattleContext;
+        private Action onCloseCallback;
+        private Coroutine transitionCoroutine;
+
+        // Battle-context guarded Preview button
+        private Button previewEyeBreakButton;
+        private CanvasGroup previewEyeBreakGroup;
+        private ShadowedText previewEyeBreakLabel;
+
+        public bool IsOpen => settingsRootPanel != null && settingsRootPanel.activeSelf;
+        public bool IsInBattleContext => isInBattleContext;
 
         // Audio Controls
         private WoodenPillToggle toggleMusic;
@@ -88,6 +105,7 @@ namespace DigitDuelist
         private void OnEnable()
         {
             SyncUIFromSettings(immediate: true);
+            UpdateBattleContextGuards();
             FitModalToViewport();
             if (settingsScrollRect != null)
             {
@@ -98,6 +116,7 @@ namespace DigitDuelist
         private void Update()
         {
             // Keep modal cleanly framed across screen resizes, aspect changes, or UI Scale changes
+            if (isAnimating) return;
             RectTransform rootRt = settingsRootPanel != null ? settingsRootPanel.GetComponent<RectTransform>() : null;
             if (rootRt != null)
             {
@@ -112,8 +131,199 @@ namespace DigitDuelist
         public static SettingsMenuUI EnsureInstance(GameObject panelGo)
         {
             if (panelGo == null) return null;
-            SettingsMenuUI ui = panelGo.GetComponent<SettingsMenuUI>() ?? panelGo.AddComponent<SettingsMenuUI>();
+            SettingsMenuUI ui = panelGo.GetComponent<SettingsMenuUI>();
+            if (ui == null) ui = panelGo.AddComponent<SettingsMenuUI>();
             return ui;
+        }
+
+        /// <summary>
+        /// Opens the reusable Settings modal for either Main Menu or Mid-Battle context.
+        /// Guarantees top-layer sorting above the battle HUD (and below ScreenBrightnessOverlay),
+        /// applies battle-safe guards (disables Eye Break Preview during duels), and animates
+        /// using unscaledDeltaTime while respecting the Calm Transitions setting.
+        /// </summary>
+        public void OpenSettings(bool isInBattle, Action onClose = null)
+        {
+            if (settingsRootPanel == null) settingsRootPanel = gameObject;
+
+            isInBattleContext = isInBattle;
+            onCloseCallback = onClose;
+            isClosing = false;
+
+            settingsRootPanel.SetActive(true);
+            UIManager.EnsureModalLayerOrder(settingsRootPanel.transform);
+
+            if (modalCanvasGroup == null)
+            {
+                modalCanvasGroup = settingsRootPanel.GetComponent<CanvasGroup>();
+                if (modalCanvasGroup == null) modalCanvasGroup = settingsRootPanel.AddComponent<CanvasGroup>();
+            }
+            modalCanvasGroup.blocksRaycasts = true;
+            modalCanvasGroup.interactable = true;
+
+            SyncUIFromSettings(immediate: true);
+            UpdateBattleContextGuards();
+            FitModalToViewport();
+
+            if (settingsScrollRect != null)
+            {
+                settingsScrollRect.verticalNormalizedPosition = 1f;
+            }
+
+            if (transitionCoroutine != null) StopCoroutine(transitionCoroutine);
+            transitionCoroutine = StartCoroutine(AnimateOpenRoutine());
+        }
+
+        /// <summary>
+        /// Closes the Settings modal cleanly with unscaled animation and invokes the registered
+        /// return callback (returning to Pause/Leave Duel modal without unpausing combat, or to Main Menu).
+        /// </summary>
+        public void CloseSettings()
+        {
+            if (isClosing) return;
+            if (settingsRootPanel == null) settingsRootPanel = gameObject;
+
+            Action callback = onCloseCallback;
+            onCloseCallback = null;
+
+            if (!settingsRootPanel.activeSelf)
+            {
+                if (callback != null) callback.Invoke();
+                else GameManager.Instance?.CloseSettings();
+                return;
+            }
+
+            isClosing = true;
+            if (modalCanvasGroup != null)
+            {
+                modalCanvasGroup.interactable = false;
+            }
+
+            if (transitionCoroutine != null) StopCoroutine(transitionCoroutine);
+            transitionCoroutine = StartCoroutine(AnimateCloseRoutine(() =>
+            {
+                isClosing = false;
+                if (settingsRootPanel != null) settingsRootPanel.SetActive(false);
+                if (modalCanvasGroup != null)
+                {
+                    modalCanvasGroup.alpha = 1f;
+                    modalCanvasGroup.interactable = true;
+                }
+
+                if (callback != null)
+                {
+                    callback.Invoke();
+                }
+                else
+                {
+                    GameManager.Instance?.CloseSettings();
+                }
+            }));
+        }
+
+        /// <summary>
+        /// Immediately hides the Settings panel without animation or firing callbacks (used on hard state resets).
+        /// </summary>
+        public void CloseImmediate()
+        {
+            if (transitionCoroutine != null)
+            {
+                StopCoroutine(transitionCoroutine);
+                transitionCoroutine = null;
+            }
+            isAnimating = false;
+            isClosing = false;
+            onCloseCallback = null;
+            isInBattleContext = false;
+            if (settingsRootPanel != null) settingsRootPanel.SetActive(false);
+            if (modalCanvasGroup != null)
+            {
+                modalCanvasGroup.alpha = 1f;
+                modalCanvasGroup.interactable = true;
+            }
+        }
+
+        private void UpdateBattleContextGuards()
+        {
+            if (previewEyeBreakButton != null)
+            {
+                previewEyeBreakButton.interactable = !isInBattleContext;
+            }
+            if (previewEyeBreakGroup != null)
+            {
+                previewEyeBreakGroup.alpha = isInBattleContext ? 0.48f : 1f;
+            }
+            previewEyeBreakLabel.SetText(isInBattleContext ? "In Duel" : "Preview");
+        }
+
+        private static bool UseCalmTransitions()
+        {
+            SettingsManager sm = SettingsManager.Instance;
+            return sm != null && sm.ReduceScreenEffects;
+        }
+
+        private IEnumerator AnimateOpenRoutine()
+        {
+            isAnimating = true;
+            bool calm = UseCalmTransitions();
+            float elapsed = 0f;
+            float duration = calm ? 0.16f : 0.20f;
+
+            Vector3 endScale = Vector3.one * currentFitScale;
+            Vector3 startScale = calm ? endScale : Vector3.one * (0.90f * currentFitScale);
+
+            if (cardContainer != null) cardContainer.localScale = startScale;
+            if (modalCanvasGroup != null) modalCanvasGroup.alpha = 0f;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+
+                if (modalCanvasGroup != null) modalCanvasGroup.alpha = calm ? t : Mathf.Clamp01(t * 1.45f);
+                if (!calm && cardContainer != null)
+                {
+                    float easeOut = Mathf.Sin(t * Mathf.PI * 0.5f);
+                    cardContainer.localScale = Vector3.Lerp(startScale, endScale, easeOut);
+                }
+
+                yield return null;
+            }
+
+            if (modalCanvasGroup != null) modalCanvasGroup.alpha = 1f;
+            if (cardContainer != null) cardContainer.localScale = endScale;
+            isAnimating = false;
+            transitionCoroutine = null;
+        }
+
+        private IEnumerator AnimateCloseRoutine(Action onComplete)
+        {
+            isAnimating = true;
+            bool calm = UseCalmTransitions();
+            float elapsed = 0f;
+            float duration = calm ? 0.14f : 0.15f;
+
+            Vector3 startScale = Vector3.one * currentFitScale;
+            Vector3 endScale = calm ? startScale : Vector3.one * (0.92f * currentFitScale);
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+
+                if (modalCanvasGroup != null) modalCanvasGroup.alpha = 1f - t;
+                if (!calm && cardContainer != null)
+                {
+                    cardContainer.localScale = Vector3.Lerp(startScale, endScale, t);
+                }
+
+                yield return null;
+            }
+
+            if (modalCanvasGroup != null) modalCanvasGroup.alpha = 0f;
+            isAnimating = false;
+            transitionCoroutine = null;
+            onComplete?.Invoke();
         }
 
         #region Hierarchy Construction
@@ -121,10 +331,17 @@ namespace DigitDuelist
         private void BuildSettingsUI()
         {
             // 1. Backdrop Dimmer: Semi-transparent dark teal-slate overlay (#0B1A1E at 75% alpha)
-            Image scrim = settingsRootPanel.GetComponent<Image>() ?? settingsRootPanel.AddComponent<Image>();
+            Image scrim = settingsRootPanel.GetComponent<Image>();
+            if (scrim == null) scrim = settingsRootPanel.AddComponent<Image>();
             scrim.sprite = null;
             scrim.color = SettingsUIThemeBuilder.BackdropDimmer;
             scrim.raycastTarget = true;
+
+            modalCanvasGroup = settingsRootPanel.GetComponent<CanvasGroup>();
+            if (modalCanvasGroup == null) modalCanvasGroup = settingsRootPanel.AddComponent<CanvasGroup>();
+            modalCanvasGroup.alpha = 1f;
+            modalCanvasGroup.blocksRaycasts = true;
+            modalCanvasGroup.interactable = true;
 
             // Deactivate any legacy scene placeholder children (TitleText, SubtitleText, Btn_SettingsBack)
             HideLegacyPlaceholders();
@@ -514,7 +731,7 @@ namespace DigitDuelist
                 }
             );
 
-            // 12. Preview 20-Sec Eye Rest Screen
+            // 12. Preview 20-Sec Eye Rest Screen (dimmed/disabled during active duels for battle safety)
             BuildActionPlank(
                 listParent,
                 "Plank_PreviewEyeBreak",
@@ -522,7 +739,10 @@ namespace DigitDuelist
                 "Eye Break Screen",
                 "Btn_TestEyeBreak",
                 "Preview",
-                OnTestBreakScreenClicked
+                OnTestBreakScreenClicked,
+                out previewEyeBreakButton,
+                out previewEyeBreakGroup,
+                out previewEyeBreakLabel
             );
 
             // 13. Reset Defaults
@@ -533,7 +753,10 @@ namespace DigitDuelist
                 "Reset to Defaults",
                 "Btn_ResetDefaults",
                 "Reset",
-                OnResetDefaultsClicked
+                OnResetDefaultsClicked,
+                out _,
+                out _,
+                out _
             );
         }
 
@@ -857,7 +1080,10 @@ namespace DigitDuelist
             string labelText,
             string buttonName,
             string buttonCaption,
-            UnityEngine.Events.UnityAction onClick)
+            UnityEngine.Events.UnityAction onClick,
+            out Button actionButton,
+            out CanvasGroup buttonGroup,
+            out ShadowedText captionLabel)
         {
             GameObject plank = CreatePlankBase(parent, plankName, 62f);
             AddPlankIconAndLabel(plank.transform, iconType, labelText, 0f, 142f);
@@ -870,18 +1096,20 @@ namespace DigitDuelist
             btnRt.anchoredPosition = new Vector2(-14f, 0f);
             btnRt.sizeDelta = new Vector2(118f, 38f);
 
+            buttonGroup = btnGo.AddComponent<CanvasGroup>();
+
             Image btnImg = btnGo.AddComponent<Image>();
             btnImg.sprite = SettingsUIThemeBuilder.PillWoodButtonSprite;
             btnImg.type = Image.Type.Sliced;
             btnImg.color = Color.white;
             btnImg.raycastTarget = true;
 
-            Button btn = btnGo.AddComponent<Button>();
-            ConfigureButtonTint(btn, btnImg);
-            btn.onClick.AddListener(onClick);
+            actionButton = btnGo.AddComponent<Button>();
+            ConfigureButtonTint(actionButton, btnImg);
+            actionButton.onClick.AddListener(onClick);
             btnGo.AddComponent<TactileButtonFeedback>();
 
-            CreateShadowedLabel(
+            captionLabel = CreateShadowedLabel(
                 btnGo.transform,
                 "Label",
                 buttonCaption,
@@ -1097,7 +1325,7 @@ namespace DigitDuelist
 
             lastViewportSize = viewSize;
 
-            SettingsUIThemeBuilder.FitModalToViewport(
+            currentFitScale = SettingsUIThemeBuilder.FitModalToViewport(
                 cardContainer,
                 rootRt,
                 new Vector2(BaseCardWidth, BaseCardHeight),
@@ -1105,6 +1333,13 @@ namespace DigitDuelist
                 10f,
                 0.36f
             );
+        }
+
+        private static SettingsManager ResolveSettingsManager()
+        {
+            SettingsManager sm = SettingsManager.Instance;
+            if (sm == null) sm = FindAnyObjectByType<SettingsManager>();
+            return sm;
         }
 
         #endregion
@@ -1121,7 +1356,7 @@ namespace DigitDuelist
 
         private void SyncUIFromSettings(bool immediate)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
 
             // Audio
@@ -1181,7 +1416,7 @@ namespace DigitDuelist
 
         private void OnToggleMusicClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.MusicEnabled = !sm.MusicEnabled;
             if (toggleMusic != null) toggleMusic.SetState(sm.MusicEnabled);
@@ -1191,7 +1426,7 @@ namespace DigitDuelist
 
         private void OnMusicSliderChanged(float val)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.MusicVolume = val;
             labelMusicPercent.SetText($"{Mathf.RoundToInt(val * 100f)}%");
@@ -1199,7 +1434,7 @@ namespace DigitDuelist
 
         private void OnToggleSfxClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.SfxEnabled = !sm.SfxEnabled;
             if (toggleSfx != null) toggleSfx.SetState(sm.SfxEnabled);
@@ -1209,7 +1444,7 @@ namespace DigitDuelist
 
         private void OnSfxSliderChanged(float val)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.SfxVolume = val;
             labelSfxPercent.SetText($"{Mathf.RoundToInt(val * 100f)}%");
@@ -1217,7 +1452,7 @@ namespace DigitDuelist
 
         private void OnToggleEyeCareClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.EyeCareEnabled = !sm.EyeCareEnabled;
             if (toggleEyeCare != null) toggleEyeCare.SetState(sm.EyeCareEnabled);
@@ -1226,7 +1461,7 @@ namespace DigitDuelist
 
         private void OnSelectInterval(int minutes)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.EyeCareIntervalMinutes = minutes;
             UpdateIntervalButtons(minutes);
@@ -1235,7 +1470,7 @@ namespace DigitDuelist
 
         private void OnToggleEyeSoundClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.EyeCareSoundEnabled = !sm.EyeCareSoundEnabled;
             if (toggleEyeSound != null) toggleEyeSound.SetState(sm.EyeCareSoundEnabled);
@@ -1244,7 +1479,7 @@ namespace DigitDuelist
 
         private void OnToggleAutoPauseClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.EyeCareAutoPause = !sm.EyeCareAutoPause;
             if (toggleAutoPause != null) toggleAutoPause.SetState(sm.EyeCareAutoPause);
@@ -1253,8 +1488,11 @@ namespace DigitDuelist
 
         private void OnTestBreakScreenClicked()
         {
+            if (isInBattleContext) return;
+
             KidAudioManager.Instance?.PlayButtonClick();
-            EyeCareReminderManager rem = EyeCareReminderManager.Instance ?? FindAnyObjectByType<EyeCareReminderManager>();
+            EyeCareReminderManager rem = EyeCareReminderManager.Instance;
+            if (rem == null) rem = FindAnyObjectByType<EyeCareReminderManager>();
             if (rem != null)
             {
                 rem.TriggerReminder(true);
@@ -1263,7 +1501,7 @@ namespace DigitDuelist
 
         private void OnBrightnessSliderChanged(float val)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.BrightnessLevel = val;
             labelBrightnessPercent.SetText($"{Mathf.RoundToInt(val * 100f)}%");
@@ -1271,7 +1509,7 @@ namespace DigitDuelist
 
         private void OnSelectUiScale(int index)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.UiScaleIndex = index;
             UpdateStepperVisuals(uiScaleOptions, index);
@@ -1281,7 +1519,7 @@ namespace DigitDuelist
 
         private void OnSelectTextSize(int index)
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.TextSizeIndex = index;
             UpdateStepperVisuals(textSizeOptions, index);
@@ -1290,7 +1528,7 @@ namespace DigitDuelist
 
         private void OnToggleReduceEffectsClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.ReduceScreenEffects = !sm.ReduceScreenEffects;
             if (toggleReduceEffects != null) toggleReduceEffects.SetState(sm.ReduceScreenEffects);
@@ -1299,7 +1537,7 @@ namespace DigitDuelist
 
         private void OnToggleReduceFlashingClicked()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm == null) return;
             sm.ReduceFlashing = !sm.ReduceFlashing;
             if (toggleReduceFlashing != null) toggleReduceFlashing.SetState(sm.ReduceFlashing);
@@ -1309,11 +1547,12 @@ namespace DigitDuelist
         private void OnResetDefaultsClicked()
         {
             KidAudioManager.Instance?.PlayButtonClick();
-            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
+            SettingsManager sm = ResolveSettingsManager();
             if (sm != null)
             {
                 sm.ResetToDefaults();
                 SyncUIFromSettings(immediate: false);
+                FitModalToViewport();
                 GameManager.Instance?.Notify("Settings reset to default values!");
             }
         }
@@ -1321,7 +1560,7 @@ namespace DigitDuelist
         private void OnBackClicked()
         {
             KidAudioManager.Instance?.PlayButtonClick();
-            GameManager.Instance?.CloseSettings();
+            CloseSettings();
         }
 
         #endregion

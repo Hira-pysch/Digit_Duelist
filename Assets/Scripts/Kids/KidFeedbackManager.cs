@@ -175,6 +175,12 @@ namespace DigitDuelist
             GameObject gameOverPanel = GameObject.Find("GameOver_Panel");
             if (gameOverPanel == null) return;
 
+            // PracticeBreakModalController manages straight-centered text and Image emblems without emoji glyphs
+            if (gameOverPanel.GetComponent<PracticeBreakModalController>() != null)
+            {
+                return;
+            }
+
             // Update title text
             TextMeshProUGUI[] tmps = gameOverPanel.GetComponentsInChildren<TextMeshProUGUI>(true);
             foreach (var t in tmps)

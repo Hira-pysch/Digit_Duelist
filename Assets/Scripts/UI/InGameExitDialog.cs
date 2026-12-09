@@ -8,11 +8,12 @@ using TMPro;
 namespace DigitDuelist
 {
     /// <summary>
-    /// In-game Exit Confirmation Dialog.
-    /// Allows the player to pause combat and choose between:
+    /// In-game Exit / Leave Duel modal dialog.
+    /// Pauses combat and lets the player choose between:
     /// 1. Save and Quit to Main Menu
     /// 2. Quit to Main Menu without saving
-    /// 3. Resume combat
+    /// 3. Settings (opens reusable Settings modal while keeping battle paused)
+    /// 4. Resume Duel
     /// Auto-constructs its UI dynamically at runtime if not present in the scene.
     /// </summary>
     public class InGameExitDialog : MonoBehaviour
@@ -27,12 +28,20 @@ namespace DigitDuelist
         [Header("Buttons")]
         [SerializeField] private Button saveAndQuitButton;
         [SerializeField] private Button quitWithoutSavingButton;
+        [SerializeField] private Button settingsButton;
         [SerializeField] private Button cancelButton;
 
-        private static readonly Vector2 BaseBoxSize = new Vector2(540f, 468f);
+        public event Action OnSettingsRequested;
+        public event Action OnResumeRequested;
+
+        public bool IsOpen => dialogRoot != null && dialogRoot.activeSelf;
+
+        private static readonly Vector2 BaseBoxSize = new Vector2(540f, 516f);
         private Vector2 lastViewportSize;
         private float currentFitScale = 1f;
         private bool isAnimating;
+        private bool isClosing;
+        private Coroutine transitionCoroutine;
 
         private void Awake()
         {
@@ -44,7 +53,11 @@ namespace DigitDuelist
             }
 
             if (dialogRoot == null) dialogRoot = gameObject;
-            if (canvasGroup == null) canvasGroup = GetComponent<CanvasGroup>() ?? dialogRoot.AddComponent<CanvasGroup>();
+            if (canvasGroup == null)
+            {
+                canvasGroup = GetComponent<CanvasGroup>();
+                if (canvasGroup == null) canvasGroup = dialogRoot.AddComponent<CanvasGroup>();
+            }
 
             WireButtons();
             FitDialogToViewport();
@@ -68,7 +81,11 @@ namespace DigitDuelist
             if (rootRt == null || rootRt.rect.width <= 1f) return;
 
             lastViewportSize = rootRt.rect.size;
-            currentFitScale = SettingsUIThemeBuilder.FitModalToViewport(cardContainer, rootRt, BaseBoxSize, 26f, 12f, 0.36f);
+            currentFitScale = SettingsUIThemeBuilder.FitModalToViewport(cardContainer, rootRt, BaseBoxSize, 24f, 12f, 0.36f);
+
+            // Keep LeaveDuelModal strictly centered at (0, 0) within the safe viewport
+            SettingsUIThemeBuilder.GetCanvasSafePadding(rootRt, out float safeLeft, out float safeRight, out float safeTop, out float safeBottom);
+            cardContainer.anchoredPosition = new Vector2((safeLeft - safeRight) * 0.5f, (safeBottom - safeTop) * 0.5f);
         }
 
         private void WireButtons()
@@ -85,6 +102,12 @@ namespace DigitDuelist
                 quitWithoutSavingButton.onClick.AddListener(OnQuitWithoutSavingClicked);
             }
 
+            if (settingsButton != null)
+            {
+                settingsButton.onClick.RemoveAllListeners();
+                settingsButton.onClick.AddListener(OnSettingsClicked);
+            }
+
             if (cancelButton != null)
             {
                 cancelButton.onClick.RemoveAllListeners();
@@ -99,14 +122,14 @@ namespace DigitDuelist
         {
             if (Instance != null) return Instance;
 
-            InGameExitDialog existing = FindFirstObjectByType<InGameExitDialog>();
+            InGameExitDialog existing = FindAnyObjectByType<InGameExitDialog>();
             if (existing != null)
             {
                 Instance = existing;
                 return Instance;
             }
 
-            Canvas canvas = FindFirstObjectByType<Canvas>();
+            Canvas canvas = FindAnyObjectByType<Canvas>();
             if (canvas == null)
             {
                 GameObject canvasGo = new GameObject("DigitDuelist_Canvas");
@@ -134,10 +157,13 @@ namespace DigitDuelist
 
             CanvasGroup cg = panelGo.AddComponent<CanvasGroup>();
 
-            // Modal Box (Unified Wooden Board Frame)
-            GameObject boxGo = new GameObject("ModalBox", typeof(RectTransform));
+            // Root LeaveDuelModal Box (Unified Wooden Board Frame, centered at 0,0)
+            GameObject boxGo = new GameObject("LeaveDuelModal", typeof(RectTransform));
             boxGo.transform.SetParent(panelGo.transform, false);
             RectTransform boxRt = boxGo.GetComponent<RectTransform>();
+            boxRt.anchorMin = new Vector2(0.5f, 0.5f);
+            boxRt.anchorMax = new Vector2(0.5f, 0.5f);
+            boxRt.pivot = new Vector2(0.5f, 0.5f);
             boxRt.anchoredPosition = Vector2.zero;
             boxRt.sizeDelta = BaseBoxSize;
 
@@ -180,11 +206,14 @@ namespace DigitDuelist
             CreateCornerRivet(boxGo.transform, "Rivet_BL", new Vector2(0f, 0f), new Vector2(22f, 22f));
             CreateCornerRivet(boxGo.transform, "Rivet_BR", new Vector2(1f, 0f), new Vector2(-22f, 22f));
 
-            // Recessed mossy-olive felt footer strip
+            // Recessed mossy-olive felt footer strip (bottom trim bar, spans y: -237 to -203)
             GameObject feltGo = new GameObject("FeltBottomAccent", typeof(RectTransform));
             feltGo.transform.SetParent(boxGo.transform, false);
             RectTransform feltRt = feltGo.GetComponent<RectTransform>();
-            feltRt.anchoredPosition = new Vector2(0f, -196f);
+            feltRt.anchorMin = new Vector2(0.5f, 0.5f);
+            feltRt.anchorMax = new Vector2(0.5f, 0.5f);
+            feltRt.pivot = new Vector2(0.5f, 0.5f);
+            feltRt.anchoredPosition = new Vector2(0f, -220f);
             feltRt.sizeDelta = new Vector2(496f, 34f);
             Image feltImg = feltGo.AddComponent<Image>();
             feltImg.sprite = SettingsUIThemeBuilder.FeltFooterSprite;
@@ -192,11 +221,14 @@ namespace DigitDuelist
             feltImg.color = Color.white;
             feltImg.raycastTarget = false;
 
-            // Bolted Wooden Header Plaque ("LEAVE DUEL?")
+            // Bolted Wooden Header Plaque ("LEAVE DUEL?", strictly centered at Pos X = 0)
             GameObject plaqueGo = new GameObject("HeaderPlaque", typeof(RectTransform));
             plaqueGo.transform.SetParent(boxGo.transform, false);
             RectTransform plaqueRt = plaqueGo.GetComponent<RectTransform>();
-            plaqueRt.anchoredPosition = new Vector2(0f, 224f);
+            plaqueRt.anchorMin = new Vector2(0.5f, 0.5f);
+            plaqueRt.anchorMax = new Vector2(0.5f, 0.5f);
+            plaqueRt.pivot = new Vector2(0.5f, 0.5f);
+            plaqueRt.anchoredPosition = new Vector2(0f, 250f);
             plaqueRt.sizeDelta = new Vector2(340f, 64f);
             Image plaqueImg = plaqueGo.AddComponent<Image>();
             plaqueImg.sprite = SettingsUIThemeBuilder.HeaderPlaqueSprite;
@@ -214,35 +246,58 @@ namespace DigitDuelist
             TextMeshProUGUI titleTmp = titleGo.AddComponent<TextMeshProUGUI>();
             titleTmp.text = "LEAVE DUEL?";
             titleTmp.fontSize = 30f;
-            titleTmp.alignment = TextAlignmentOptions.Center;
+            titleTmp.alignment = TextAlignmentOptions.Center; // Center + Middle
             titleTmp.fontStyle = FontStyles.Bold;
             titleTmp.raycastTarget = false;
             SettingsUIThemeBuilder.ApplyReadableFontStyle(titleTmp, Color.white, 0f);
             AddDropShadow(titleGo, new Vector2(0f, -2.5f));
 
-            // Subtitle
+            // Prompt Text (Center + Middle aligned, spans y: +146 to +200)
             GameObject subGo = new GameObject("SubtitleText", typeof(RectTransform));
             subGo.transform.SetParent(boxGo.transform, false);
             RectTransform subRt = subGo.GetComponent<RectTransform>();
-            subRt.anchoredPosition = new Vector2(0f, 138f);
-            subRt.sizeDelta = new Vector2(468f, 66f);
+            subRt.anchorMin = new Vector2(0.5f, 0.5f);
+            subRt.anchorMax = new Vector2(0.5f, 0.5f);
+            subRt.pivot = new Vector2(0.5f, 0.5f);
+            subRt.anchoredPosition = new Vector2(0f, 173f);
+            subRt.sizeDelta = new Vector2(460f, 54f);
             TextMeshProUGUI subTmp = subGo.AddComponent<TextMeshProUGUI>();
             subTmp.text = "Would you like to save your progress before returning to the main menu?";
-            subTmp.fontSize = 21f;
+            subTmp.fontSize = 20.5f;
             subTmp.fontStyle = FontStyles.Bold;
-            subTmp.alignment = TextAlignmentOptions.Center;
+            subTmp.alignment = TextAlignmentOptions.Center; // Center + Middle
             subTmp.textWrappingMode = TextWrappingModes.Normal;
             subTmp.raycastTarget = false;
             SettingsUIThemeBuilder.ApplyReadableFontStyle(subTmp, Color.white, 0f);
             AddDropShadow(subGo, new Vector2(0f, -2f));
 
+            // Uniform ButtonContainer centered vertically between prompt text (+146) and bottom green trim (-203)
+            GameObject buttonContainerGo = new GameObject("ButtonContainer", typeof(RectTransform));
+            buttonContainerGo.transform.SetParent(boxGo.transform, false);
+            RectTransform btnContainerRt = buttonContainerGo.GetComponent<RectTransform>();
+            btnContainerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            btnContainerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            btnContainerRt.pivot = new Vector2(0.5f, 0.5f);
+            btnContainerRt.anchoredPosition = new Vector2(0f, -28.5f);
+            btnContainerRt.sizeDelta = new Vector2(420f, 310f);
+
+            VerticalLayoutGroup vlg = buttonContainerGo.AddComponent<VerticalLayoutGroup>();
+            vlg.childAlignment = TextAnchor.MiddleCenter;
+            vlg.spacing = 14f;
+            vlg.padding = new RectOffset(0, 0, 0, 0);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            const float uniformButtonHeight = 62f;
+
             // Button 1: Save & Quit
             GameObject btnSaveGo = CreateDialogButton(
-                boxGo.transform,
+                buttonContainerGo.transform,
                 "Btn_Exit_SaveQuit",
                 "SAVE & QUIT TO MENU",
-                new Vector2(0f, 44f),
-                new Vector2(420f, 62f),
+                uniformButtonHeight,
                 SettingsUIThemeBuilder.WoodFeltSavePlankSprite,
                 SettingsUIThemeBuilder.SettingIconType.Scroll,
                 Color.white);
@@ -250,27 +305,42 @@ namespace DigitDuelist
 
             // Button 2: Quit Without Saving
             GameObject btnQuitGo = CreateDialogButton(
-                boxGo.transform,
+                buttonContainerGo.transform,
                 "Btn_Exit_QuitNoSave",
                 "QUIT WITHOUT SAVING",
-                new Vector2(0f, -34f),
-                new Vector2(420f, 62f),
+                uniformButtonHeight,
                 SettingsUIThemeBuilder.WoodCrimsonPlankSprite,
                 SettingsUIThemeBuilder.SettingIconType.ExitDoor,
                 Color.white);
             Button btnQuit = btnQuitGo.GetComponent<Button>();
 
-            // Button 3: Resume / Cancel
+            // Button 3: Settings (wood/gold riveted plank with gear icon, directly above RESUME DUEL)
+            GameObject btnSettingsGo = CreateDialogButton(
+                buttonContainerGo.transform,
+                "Btn_Exit_Settings",
+                "SETTINGS",
+                uniformButtonHeight,
+                SettingsUIThemeBuilder.RivetedWoodPlankSprite,
+                SettingsUIThemeBuilder.SettingIconType.Gear,
+                Color.white);
+            Button btnSettings = btnSettingsGo.GetComponent<Button>();
+
+            // Button 4: Resume Duel (matches exact width & height of the other 3 buttons)
             GameObject btnCancelGo = CreateDialogButton(
-                boxGo.transform,
+                buttonContainerGo.transform,
                 "Btn_Exit_Cancel",
                 "RESUME DUEL",
-                new Vector2(0f, -114f),
-                new Vector2(360f, 62f),
+                uniformButtonHeight,
                 SettingsUIThemeBuilder.WoodResumePlankSprite,
                 null,
                 Color.white);
             Button btnCancel = btnCancelGo.GetComponent<Button>();
+
+            // Keep header plaque above interior elements
+            plaqueGo.transform.SetAsLastSibling();
+
+            // Force immediate layout pass so VerticalLayoutGroup & HorizontalLayoutGroups resolve cleanly
+            LayoutRebuilder.ForceRebuildLayoutImmediate(boxRt);
 
             InGameExitDialog dialog = panelGo.AddComponent<InGameExitDialog>();
             dialog.dialogRoot = panelGo;
@@ -278,6 +348,7 @@ namespace DigitDuelist
             dialog.cardContainer = boxRt;
             dialog.saveAndQuitButton = btnSave;
             dialog.quitWithoutSavingButton = btnQuit;
+            dialog.settingsButton = btnSettings;
             dialog.cancelButton = btnCancel;
 
             dialog.WireButtons();
@@ -307,8 +378,7 @@ namespace DigitDuelist
             Transform parent,
             string name,
             string label,
-            Vector2 pos,
-            Vector2 size,
+            float preferredHeight,
             Sprite plankSprite,
             SettingsUIThemeBuilder.SettingIconType? iconType,
             Color textColor)
@@ -316,9 +386,9 @@ namespace DigitDuelist
             GameObject btnGo = new GameObject(name, typeof(RectTransform));
             btnGo.transform.SetParent(parent, false);
 
-            RectTransform rt = btnGo.GetComponent<RectTransform>();
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
+            LayoutElement le = btnGo.AddComponent<LayoutElement>();
+            le.preferredHeight = preferredHeight;
+            le.minHeight = preferredHeight;
 
             Image img = btnGo.AddComponent<Image>();
             img.sprite = plankSprite;
@@ -333,37 +403,79 @@ namespace DigitDuelist
 
             if (iconType.HasValue)
             {
+                // Centered HorizontalLayoutGroup wrapping Icon + TMP Text so the pair sits cleanly centered
+                GameObject contentGo = new GameObject("ContentGroup", typeof(RectTransform));
+                contentGo.transform.SetParent(btnGo.transform, false);
+                RectTransform contentRt = contentGo.GetComponent<RectTransform>();
+                contentRt.anchorMin = new Vector2(0.5f, 0.5f);
+                contentRt.anchorMax = new Vector2(0.5f, 0.5f);
+                contentRt.pivot = new Vector2(0.5f, 0.5f);
+                contentRt.anchoredPosition = Vector2.zero;
+                contentRt.sizeDelta = new Vector2(0f, preferredHeight);
+
+                HorizontalLayoutGroup hlg = contentGo.AddComponent<HorizontalLayoutGroup>();
+                hlg.childAlignment = TextAnchor.MiddleCenter;
+                hlg.spacing = 10f;
+                hlg.padding = new RectOffset(0, 0, 0, 0);
+                hlg.childControlWidth = true;
+                hlg.childControlHeight = true;
+                hlg.childForceExpandWidth = false;
+                hlg.childForceExpandHeight = false;
+
+                ContentSizeFitter csf = contentGo.AddComponent<ContentSizeFitter>();
+                csf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+                csf.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
                 GameObject iconGo = new GameObject("Icon", typeof(RectTransform));
-                iconGo.transform.SetParent(btnGo.transform, false);
-                RectTransform iconRt = iconGo.GetComponent<RectTransform>();
-                iconRt.anchorMin = new Vector2(0f, 0.5f);
-                iconRt.anchorMax = new Vector2(0f, 0.5f);
-                iconRt.pivot = new Vector2(0.5f, 0.5f);
-                iconRt.anchoredPosition = new Vector2(30f, 0f);
-                iconRt.sizeDelta = new Vector2(26f, 26f);
+                iconGo.transform.SetParent(contentGo.transform, false);
+                LayoutElement iconLe = iconGo.AddComponent<LayoutElement>();
+                iconLe.preferredWidth = 24f;
+                iconLe.preferredHeight = 24f;
+                iconLe.minWidth = 24f;
+                iconLe.minHeight = 24f;
+                iconLe.flexibleWidth = 0f;
+                iconLe.flexibleHeight = 0f;
+
                 Image iconImg = iconGo.AddComponent<Image>();
                 iconImg.sprite = SettingsUIThemeBuilder.GetIconSprite(iconType.Value);
                 iconImg.preserveAspect = true;
                 iconImg.color = Color.white;
                 iconImg.raycastTarget = false;
+
+                GameObject lblGo = new GameObject("Label", typeof(RectTransform));
+                lblGo.transform.SetParent(contentGo.transform, false);
+
+                TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
+                tmp.text = label;
+                tmp.fontSize = 22f;
+                tmp.fontStyle = FontStyles.Bold;
+                tmp.alignment = TextAlignmentOptions.Center; // Center + Middle
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
+                AddDropShadow(lblGo, new Vector2(0f, -2.5f));
             }
+            else
+            {
+                // Strictly Middle Center label for icon-free RESUME DUEL button
+                GameObject lblGo = new GameObject("Label", typeof(RectTransform));
+                lblGo.transform.SetParent(btnGo.transform, false);
+                RectTransform lblRt = lblGo.GetComponent<RectTransform>();
+                lblRt.anchorMin = Vector2.zero;
+                lblRt.anchorMax = Vector2.one;
+                lblRt.offsetMin = new Vector2(16f, 0f);
+                lblRt.offsetMax = new Vector2(-16f, 0f);
 
-            GameObject lblGo = new GameObject("Label", typeof(RectTransform));
-            lblGo.transform.SetParent(btnGo.transform, false);
-            RectTransform lblRt = lblGo.GetComponent<RectTransform>();
-            lblRt.anchorMin = Vector2.zero;
-            lblRt.anchorMax = Vector2.one;
-            lblRt.offsetMin = iconType.HasValue ? new Vector2(48f, 0f) : new Vector2(14f, 0f);
-            lblRt.offsetMax = new Vector2(-14f, 0f);
-
-            TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
-            tmp.text = label;
-            tmp.fontSize = 22f;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.raycastTarget = false;
-            SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
-            AddDropShadow(lblGo, new Vector2(0f, -2.5f));
+                TextMeshProUGUI tmp = lblGo.AddComponent<TextMeshProUGUI>();
+                tmp.text = label;
+                tmp.fontSize = 22f;
+                tmp.fontStyle = FontStyles.Bold;
+                tmp.alignment = TextAlignmentOptions.Center; // Center + Middle
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.raycastTarget = false;
+                SettingsUIThemeBuilder.ApplyReadableFontStyle(tmp, Color.white, 0f);
+                AddDropShadow(lblGo, new Vector2(0f, -2.5f));
+            }
 
             return btnGo;
         }
@@ -377,29 +489,79 @@ namespace DigitDuelist
 
         public void ShowDialog()
         {
-            if (dialogRoot == null) dialogRoot = gameObject;
-            dialogRoot.SetActive(true);
-            FitDialogToViewport();
-            Time.timeScale = 0f; // Freeze game simulation
+            ShowDialog(freezeTime: true);
+        }
 
-            StopAllCoroutines();
-            StartCoroutine(AnimateOpenRoutine());
+        public void ShowDialog(bool freezeTime)
+        {
+            if (dialogRoot == null) dialogRoot = gameObject;
+            isClosing = false;
+            dialogRoot.SetActive(true);
+            UIManager.EnsureModalLayerOrder(dialogRoot.transform);
+            if (cardContainer != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(cardContainer);
+            }
+            FitDialogToViewport();
+            if (freezeTime)
+            {
+                Time.timeScale = 0f; // Freeze game simulation
+            }
+
+            if (transitionCoroutine != null) StopCoroutine(transitionCoroutine);
+            transitionCoroutine = StartCoroutine(AnimateOpenRoutine());
         }
 
         public void HideDialog()
         {
-            StopAllCoroutines();
-            StartCoroutine(AnimateCloseRoutine(() =>
+            HideDialog(resumeTime: true, onClosed: null);
+        }
+
+        public void HideDialog(bool resumeTime, Action onClosed = null)
+        {
+            if (isClosing) return;
+            if (dialogRoot == null || !dialogRoot.activeSelf)
             {
+                if (resumeTime) Time.timeScale = 1f;
+                onClosed?.Invoke();
+                return;
+            }
+
+            isClosing = true;
+            if (transitionCoroutine != null) StopCoroutine(transitionCoroutine);
+            transitionCoroutine = StartCoroutine(AnimateCloseRoutine(() =>
+            {
+                isClosing = false;
                 if (dialogRoot != null) dialogRoot.SetActive(false);
-                Time.timeScale = 1f; // Unfreeze game
+                if (resumeTime)
+                {
+                    Time.timeScale = 1f; // Unfreeze game
+                }
+                onClosed?.Invoke();
             }));
+        }
+
+        public void HideImmediate(bool resumeTime = false)
+        {
+            if (transitionCoroutine != null)
+            {
+                StopCoroutine(transitionCoroutine);
+                transitionCoroutine = null;
+            }
+            isAnimating = false;
+            isClosing = false;
+            if (dialogRoot != null) dialogRoot.SetActive(false);
+            if (resumeTime) Time.timeScale = 1f;
         }
 
         private void OnSaveAndQuitClicked()
         {
-            Time.timeScale = 1f;
-            if (dialogRoot != null) dialogRoot.SetActive(false);
+            KidAudioManager.Instance?.PlayButtonClick();
+            if (UIManager.Instance != null)
+            {
+                UIManager.Instance.ClearBattleModalStack();
+            }
+            HideImmediate(resumeTime: true);
 
             if (GameManager.Instance != null)
             {
@@ -410,8 +572,12 @@ namespace DigitDuelist
 
         private void OnQuitWithoutSavingClicked()
         {
-            Time.timeScale = 1f;
-            if (dialogRoot != null) dialogRoot.SetActive(false);
+            KidAudioManager.Instance?.PlayButtonClick();
+            if (UIManager.Instance != null)
+            {
+                UIManager.Instance.ClearBattleModalStack();
+            }
+            HideImmediate(resumeTime: true);
 
             if (GameManager.Instance != null)
             {
@@ -420,19 +586,50 @@ namespace DigitDuelist
             }
         }
 
+        private void OnSettingsClicked()
+        {
+            KidAudioManager.Instance?.PlayButtonClick();
+            if (OnSettingsRequested != null)
+            {
+                OnSettingsRequested.Invoke();
+            }
+            else if (UIManager.Instance != null)
+            {
+                UIManager.Instance.OpenBattleSettings();
+            }
+        }
+
         private void OnCancelClicked()
         {
-            HideDialog();
+            KidAudioManager.Instance?.PlayButtonClick();
+            if (OnResumeRequested != null)
+            {
+                OnResumeRequested.Invoke();
+            }
+            else if (UIManager.Instance != null)
+            {
+                UIManager.Instance.ResumeBattleFromModalStack();
+            }
+            else
+            {
+                HideDialog(resumeTime: true);
+            }
+        }
+
+        private static bool UseCalmTransitions()
+        {
+            return SettingsManager.Instance != null && SettingsManager.Instance.ReduceScreenEffects;
         }
 
         private IEnumerator AnimateOpenRoutine()
         {
             isAnimating = true;
+            bool calm = UseCalmTransitions();
             float elapsed = 0f;
-            float duration = 0.22f;
+            float duration = calm ? 0.16f : 0.22f;
 
-            Vector3 startScale = Vector3.one * (0.78f * currentFitScale);
             Vector3 endScale = Vector3.one * currentFitScale;
+            Vector3 startScale = calm ? endScale : Vector3.one * (0.86f * currentFitScale);
 
             if (cardContainer != null) cardContainer.localScale = startScale;
             if (canvasGroup != null) canvasGroup.alpha = 0f;
@@ -441,10 +638,13 @@ namespace DigitDuelist
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
-                float easeOut = Mathf.Sin(t * Mathf.PI * 0.5f);
 
-                if (canvasGroup != null) canvasGroup.alpha = Mathf.Clamp01(t * 1.5f);
-                if (cardContainer != null) cardContainer.localScale = Vector3.Lerp(startScale, endScale, easeOut);
+                if (canvasGroup != null) canvasGroup.alpha = calm ? t : Mathf.Clamp01(t * 1.45f);
+                if (!calm && cardContainer != null)
+                {
+                    float easeOut = Mathf.Sin(t * Mathf.PI * 0.5f);
+                    cardContainer.localScale = Vector3.Lerp(startScale, endScale, easeOut);
+                }
 
                 yield return null;
             }
@@ -452,16 +652,18 @@ namespace DigitDuelist
             if (canvasGroup != null) canvasGroup.alpha = 1f;
             if (cardContainer != null) cardContainer.localScale = endScale;
             isAnimating = false;
+            transitionCoroutine = null;
         }
 
         private IEnumerator AnimateCloseRoutine(Action onComplete)
         {
             isAnimating = true;
+            bool calm = UseCalmTransitions();
             float elapsed = 0f;
-            float duration = 0.16f;
+            float duration = calm ? 0.14f : 0.16f;
 
             Vector3 startScale = Vector3.one * currentFitScale;
-            Vector3 endScale = Vector3.one * (0.85f * currentFitScale);
+            Vector3 endScale = calm ? startScale : Vector3.one * (0.90f * currentFitScale);
 
             while (elapsed < duration)
             {
@@ -469,12 +671,17 @@ namespace DigitDuelist
                 float t = Mathf.Clamp01(elapsed / duration);
 
                 if (canvasGroup != null) canvasGroup.alpha = 1f - t;
-                if (cardContainer != null) cardContainer.localScale = Vector3.Lerp(startScale, endScale, t);
+                if (!calm && cardContainer != null)
+                {
+                    cardContainer.localScale = Vector3.Lerp(startScale, endScale, t);
+                }
 
                 yield return null;
             }
 
+            if (canvasGroup != null) canvasGroup.alpha = 0f;
             isAnimating = false;
+            transitionCoroutine = null;
             onComplete?.Invoke();
         }
     }
