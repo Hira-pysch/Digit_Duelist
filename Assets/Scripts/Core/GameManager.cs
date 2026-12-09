@@ -14,6 +14,7 @@ namespace DigitDuelist
         [Header("Current State")]
         [SerializeField] private GameState currentState = GameState.MainMenu;
         private GameState previousState = GameState.MainMenu;
+        private bool isMilestonePromptActive = false;
 
         [Header("UI Panels")]
         [Tooltip("Corresponds to MainMenu_Panel (Start, Load, Settings, Quit)")]
@@ -153,6 +154,11 @@ namespace DigitDuelist
         /// </summary>
         public void ChangeState(GameState newState)
         {
+            if (newState != GameState.LevelComplete)
+            {
+                isMilestonePromptActive = false;
+            }
+
             if (currentState != newState && currentState != GameState.Settings)
             {
                 previousState = currentState;
@@ -371,6 +377,9 @@ namespace DigitDuelist
 
         public void OnLevelComplete()
         {
+            // Guard against duplicate level-complete triggers for the same duel
+            if (currentState != GameState.Gameplay) return;
+
             if (currentPlayerData != null)
             {
                 currentPlayerData.LevelUp();
@@ -392,6 +401,9 @@ namespace DigitDuelist
 
         public void OnProceedNextLevelPressed()
         {
+            // Prevent double-clicks or stray calls from re-triggering or skipping the Milestone Reward modal
+            if (currentState != GameState.LevelComplete || isMilestonePromptActive) return;
+
             // Save progression data before proceeding to next level
             SaveCurrentGame();
 
@@ -399,8 +411,10 @@ namespace DigitDuelist
             int completedLevel = (currentPlayerData != null) ? currentPlayerData.currentLevel - 1 : 1;
             if (LevelUpgradeManager.Instance != null && LevelUpgradeManager.Instance.IsMilestoneLevel(completedLevel))
             {
+                isMilestonePromptActive = true;
                 LevelUpgradeManager.Instance.PromptUpgradeSelection(() =>
                 {
+                    isMilestonePromptActive = false;
                     ProceedToNextDuel();
                 });
                 return;

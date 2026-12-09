@@ -1,25 +1,51 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace DigitDuelist
 {
     /// <summary>
-    /// Whimsical, child-friendly audio manager.
-    /// Provides built-in procedural synthesis so sound works immediately out-of-the-box
-    /// without requiring external sound files, while also accepting custom AudioClips in the Inspector.
+    /// Central sound effects & fallback audio manager for Digit Duelist.
+    /// Integrates all renamed .ogg sound effect files from Resources/Audio:
+    /// - Correct-Answer.ogg / Incorrect-Answer.ogg (Answering system)
+    /// - Hit.ogg (Player damage received)
+    /// - Sword Clanking 1, 2, 3, 5, 6, 7, 8.ogg (Non-repeating randomized combat sword clashes)
+    /// - Victory.ogg / Defeat.ogg (One-shot game ending audio)
+    /// Falls back cleanly to procedural audio if any optional asset is missing, while respecting
+    /// SettingsManager's SFX/Music toggles and volume sliders.
     /// </summary>
     public class KidAudioManager : MonoBehaviour
     {
         public static KidAudioManager Instance { get; private set; }
 
-        [Header("Audio Source")]
+        private const string ResourceAudioFolder = "Audio/";
+
+        private static readonly string[] SwordClashResourceNames = new string[]
+        {
+            "Sword Clanking 1",
+            "Sword Clanking 2",
+            "Sword Clanking 3",
+            "Sword Clanking 5",
+            "Sword Clanking 6",
+            "Sword Clanking 7",
+            "Sword Clanking 8"
+        };
+
+        [Header("Audio Sources")]
         [SerializeField] private AudioSource sfxSource;
         [SerializeField] private AudioSource musicSource;
+        [SerializeField] private AudioSource swordClashSource;
+        [SerializeField] private AudioSource hitSource;
+        [SerializeField] private AudioSource endingSource;
 
-        [Header("Custom Audio Clips (Optional Overrides)")]
+        [Header("Custom Audio Clips (Auto-Loaded from Resources/Audio)")]
         [SerializeField] private AudioClip customBackgroundMusic;
         [SerializeField] private AudioClip customCorrectChime;
         [SerializeField] private AudioClip customWrongBoing;
+        [SerializeField] private AudioClip customPlayerHit;
+        [SerializeField] private AudioClip[] customSwordClashClips;
+        [SerializeField] private AudioClip customVictoryClip;
+        [SerializeField] private AudioClip customDefeatClip;
         [SerializeField] private AudioClip customStreakFanfare;
         [SerializeField] private AudioClip customBubblePop;
         [SerializeField] private AudioClip customFreezeSound;
@@ -32,7 +58,23 @@ namespace DigitDuelist
         [SerializeField] private bool sfxMuted = false;
         [SerializeField] private bool musicMuted = false;
 
-        // Cached procedural clips
+        [Header("SFX Balance & Overlap Prevention")]
+        [Range(0.2f, 1f)] [SerializeField] private float answerSfxScale = 0.92f;
+        [Range(0.2f, 1f)] [SerializeField] private float hitSfxScale = 0.95f;
+        [Range(0.2f, 1f)] [SerializeField] private float swordClashSfxScale = 0.86f;
+        [Range(0.2f, 1f)] [SerializeField] private float endingSfxScale = 0.95f;
+        [SerializeField] private float swordClashMinCooldown = 0.10f;
+        [SerializeField] private float answerSfxMinCooldown = 0.08f;
+
+        // Loaded .ogg clip arrays & anti-repetition shuffle bag
+        private readonly List<AudioClip> loadedSwordClashClips = new List<AudioClip>(7);
+        private readonly List<int> swordClashBag = new List<int>(7);
+        private int lastSwordClashIndex = -1;
+        private float lastSwordClashTime = -10f;
+        private float lastAnswerSfxTime = -10f;
+        private float lastHitSfxTime = -10f;
+
+        // Cached procedural fallback clips (used only for UI/spells or if an .ogg is missing)
         private AudioClip proceduralMusic;
         private AudioClip proceduralChime;
         private AudioClip proceduralBoing;
@@ -50,7 +92,7 @@ namespace DigitDuelist
             set
             {
                 sfxVolume = Mathf.Clamp01(value);
-                if (sfxSource != null) sfxSource.volume = sfxVolume;
+                ApplySfxSourceVolumes();
                 PlayerPrefs.SetFloat("KidAudio_SFXVolume", sfxVolume);
             }
         }
@@ -61,7 +103,10 @@ namespace DigitDuelist
             set
             {
                 musicVolume = Mathf.Clamp01(value);
-                if (musicSource != null) musicSource.volume = musicVolume;
+                if (musicSource != null && !GameplayBGMController.HasActiveSceneBGM)
+                {
+                    musicSource.volume = musicMuted ? 0f : musicVolume;
+                }
                 PlayerPrefs.SetFloat("KidAudio_MusicVolume", musicVolume);
             }
         }
@@ -79,6 +124,7 @@ namespace DigitDuelist
             }
 
             EnsureAudioSources();
+            LoadProjectOggAudioAssets();
             GenerateProceduralClips();
             HookSettingsManager();
             StartBackgroundMusic();
@@ -97,11 +143,116 @@ namespace DigitDuelist
                 SettingsManager.Instance.OnMusicSettingsChanged -= HandleMusicSettingsChanged;
                 SettingsManager.Instance.OnSfxSettingsChanged -= HandleSfxSettingsChanged;
             }
+
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Loads all renamed .ogg sound effect files from Assets/Resources/Audio using their exact filenames.
+        /// Preserves any clips already assigned manually in the Inspector.
+        /// </summary>
+        private void LoadProjectOggAudioAssets()
+        {
+            if (customBackgroundMusic == null)
+            {
+                customBackgroundMusic = Resources.Load<AudioClip>(ResourceAudioFolder + "In-Game-Background")
+                                        ?? Resources.Load<AudioClip>(ResourceAudioFolder + "In-Game Background");
+            }
+
+            if (customCorrectChime == null)
+            {
+                customCorrectChime = Resources.Load<AudioClip>(ResourceAudioFolder + "Correct-Answer");
+            }
+
+            if (customWrongBoing == null)
+            {
+                customWrongBoing = Resources.Load<AudioClip>(ResourceAudioFolder + "Incorrect-Answer");
+            }
+
+            if (customPlayerHit == null)
+            {
+                customPlayerHit = Resources.Load<AudioClip>(ResourceAudioFolder + "Hit");
+            }
+
+            if (customVictoryClip == null)
+            {
+                customVictoryClip = Resources.Load<AudioClip>(ResourceAudioFolder + "Victory");
+            }
+
+            if (customDefeatClip == null)
+            {
+                customDefeatClip = Resources.Load<AudioClip>(ResourceAudioFolder + "Defeat");
+            }
+
+            loadedSwordClashClips.Clear();
+
+            if (customSwordClashClips != null && customSwordClashClips.Length > 0)
+            {
+                for (int i = 0; i < customSwordClashClips.Length; i++)
+                {
+                    if (customSwordClashClips[i] != null)
+                    {
+                        loadedSwordClashClips.Add(customSwordClashClips[i]);
+                    }
+                }
+            }
+
+            if (loadedSwordClashClips.Count == 0)
+            {
+                for (int i = 0; i < SwordClashResourceNames.Length; i++)
+                {
+                    AudioClip clip = Resources.Load<AudioClip>(ResourceAudioFolder + SwordClashResourceNames[i]);
+                    if (clip != null)
+                    {
+                        loadedSwordClashClips.Add(clip);
+                    }
+                }
+
+                if (loadedSwordClashClips.Count > 0)
+                {
+                    customSwordClashClips = loadedSwordClashClips.ToArray();
+                }
+            }
+
+            RefillSwordClashBag();
+        }
+
+        private void RefillSwordClashBag()
+        {
+            swordClashBag.Clear();
+            int count = loadedSwordClashClips.Count;
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                swordClashBag.Add(i);
+            }
+
+            // Fisher-Yates shuffle
+            for (int i = swordClashBag.Count - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                int temp = swordClashBag[i];
+                swordClashBag[i] = swordClashBag[j];
+                swordClashBag[j] = temp;
+            }
+
+            // Prevent the next bag's first clip from repeating the previous bag's last clip
+            if (count > 1 && swordClashBag[0] == lastSwordClashIndex)
+            {
+                int swapIdx = UnityEngine.Random.Range(1, count);
+                int temp = swordClashBag[0];
+                swordClashBag[0] = swordClashBag[swapIdx];
+                swordClashBag[swapIdx] = temp;
+            }
         }
 
         private void HookSettingsManager()
         {
-            SettingsManager sm = SettingsManager.Instance ?? FindFirstObjectByType<SettingsManager>();
+            SettingsManager sm = SettingsManager.Instance ?? FindAnyObjectByType<SettingsManager>();
             if (sm != null)
             {
                 sm.OnMusicSettingsChanged -= HandleMusicSettingsChanged;
@@ -119,7 +270,7 @@ namespace DigitDuelist
         }
 
         /// <summary>
-        /// Yields procedural fallback BGM playback whenever a dedicated scene GameplayBGMController
+        /// Yields fallback BGM playback whenever a dedicated scene GameplayBGMController
         /// is active so two BGM tracks never overlap, while keeping all SFX intact.
         /// </summary>
         public void SyncWithSceneBGM()
@@ -168,9 +319,35 @@ namespace DigitDuelist
         {
             sfxMuted = !enabled;
             sfxVolume = volume;
+            ApplySfxSourceVolumes();
+        }
+
+        private void ApplySfxSourceVolumes()
+        {
+            float baseVol = sfxMuted ? 0f : sfxVolume;
+
             if (sfxSource != null)
             {
-                sfxSource.volume = sfxMuted ? 0f : sfxVolume;
+                sfxSource.mute = sfxMuted;
+                sfxSource.volume = baseVol;
+            }
+
+            if (swordClashSource != null)
+            {
+                swordClashSource.mute = sfxMuted;
+                swordClashSource.volume = baseVol * swordClashSfxScale;
+            }
+
+            if (hitSource != null)
+            {
+                hitSource.mute = sfxMuted;
+                hitSource.volume = baseVol * hitSfxScale;
+            }
+
+            if (endingSource != null)
+            {
+                endingSource.mute = sfxMuted;
+                endingSource.volume = baseVol * endingSfxScale;
             }
         }
 
@@ -210,79 +387,216 @@ namespace DigitDuelist
         {
             if (sfxSource == null)
             {
-                sfxSource = gameObject.AddComponent<AudioSource>();
-                sfxSource.playOnAwake = false;
+                sfxSource = Create2DAudioSource(loop: false);
             }
 
             if (musicSource == null)
             {
-                musicSource = gameObject.AddComponent<AudioSource>();
-                musicSource.playOnAwake = false;
-                musicSource.loop = true;
+                musicSource = Create2DAudioSource(loop: true);
             }
 
-            sfxSource.volume = sfxMuted ? 0f : sfxVolume;
+            if (swordClashSource == null)
+            {
+                swordClashSource = Create2DAudioSource(loop: false);
+            }
+
+            if (hitSource == null)
+            {
+                hitSource = Create2DAudioSource(loop: false);
+            }
+
+            if (endingSource == null)
+            {
+                endingSource = Create2DAudioSource(loop: false);
+            }
+
+            ApplySfxSourceVolumes();
             musicSource.volume = musicMuted ? 0f : musicVolume;
+        }
+
+        private AudioSource Create2DAudioSource(bool loop)
+        {
+            AudioSource src = gameObject.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.loop = loop;
+            src.spatialBlend = 0f;
+            return src;
         }
 
         private void LoadVolumePreferences()
         {
-            sfxVolume = PlayerPrefs.GetFloat("KidAudio_SFXVolume", 0.80f);
-            musicVolume = PlayerPrefs.GetFloat("KidAudio_MusicVolume", 0.70f);
+            sfxEnabledFallback();
+            ApplySfxSourceVolumes();
+        }
+
+        private void sfxEnabledFallback()
+        {
+            sfxMuted = PlayerPrefs.GetInt(SettingsManager.KeySfxEnabled, SettingsManager.DefaultSfxEnabled ? 1 : 0) == 0;
+            sfxVolume = PlayerPrefs.GetFloat(SettingsManager.KeySfxVolume, SettingsManager.DefaultSfxVolume);
+            musicMuted = PlayerPrefs.GetInt(SettingsManager.KeyMusicEnabled, SettingsManager.DefaultMusicEnabled ? 1 : 0) == 0;
+            musicVolume = PlayerPrefs.GetFloat(SettingsManager.KeyMusicVolume, SettingsManager.DefaultMusicVolume);
         }
 
         #region Public Playback API
 
         public void PlayEyeCareChime()
         {
-            PlayClip(customEyeCareChime != null ? customEyeCareChime : proceduralEyeCareChime);
+            PlayClip(customEyeCareChime != null ? customEyeCareChime : proceduralEyeCareChime, 0.85f);
         }
 
+        /// <summary>
+        /// Plays Correct-Answer.ogg whenever the player selects the correct answer.
+        /// </summary>
         public void PlayCorrectAnswer()
         {
-            PlayClip(customCorrectChime != null ? customCorrectChime : proceduralChime);
+            if (Time.unscaledTime - lastAnswerSfxTime < answerSfxMinCooldown) return;
+            lastAnswerSfxTime = Time.unscaledTime;
+            PlayClip(customCorrectChime != null ? customCorrectChime : proceduralChime, answerSfxScale);
         }
 
+        /// <summary>
+        /// Plays Incorrect-Answer.ogg whenever the player selects an incorrect answer.
+        /// </summary>
         public void PlayWrongAnswer()
         {
-            PlayClip(customWrongBoing != null ? customWrongBoing : proceduralBoing);
+            if (Time.unscaledTime - lastAnswerSfxTime < answerSfxMinCooldown) return;
+            lastAnswerSfxTime = Time.unscaledTime;
+            PlayClip(customWrongBoing != null ? customWrongBoing : proceduralBoing, answerSfxScale);
+        }
+
+        /// <summary>
+        /// Plays Hit.ogg ONLY when the enemy's strike successfully lands and decreases player health.
+        /// </summary>
+        public void PlayPlayerHit()
+        {
+            if (sfxMuted || hitSource == null) return;
+            if (Time.unscaledTime - lastHitSfxTime < 0.08f) return;
+            lastHitSfxTime = Time.unscaledTime;
+
+            AudioClip clip = customPlayerHit != null ? customPlayerHit : proceduralBoing;
+            if (clip == null) return;
+
+            hitSource.Stop();
+            hitSource.clip = clip;
+            hitSource.pitch = 1f;
+            hitSource.volume = sfxVolume * hitSfxScale;
+            hitSource.Play();
+        }
+
+        /// <summary>
+        /// Randomly selects one of Sword Clanking 1, 2, 3, 5, 6, 7, 8.ogg without immediate repeats
+        /// and prevents overlapping sword-clashing sounds from playing simultaneously.
+        /// </summary>
+        public void PlaySwordClash()
+        {
+            if (sfxMuted || swordClashSource == null) return;
+            if (Time.unscaledTime - lastSwordClashTime < swordClashMinCooldown) return;
+
+            if (loadedSwordClashClips.Count == 0)
+            {
+                LoadProjectOggAudioAssets();
+            }
+
+            if (loadedSwordClashClips.Count == 0) return;
+
+            if (swordClashBag.Count == 0)
+            {
+                RefillSwordClashBag();
+            }
+
+            int nextIdx = swordClashBag[0];
+            swordClashBag.RemoveAt(0);
+
+            if (loadedSwordClashClips.Count > 1 && nextIdx == lastSwordClashIndex)
+            {
+                nextIdx = (nextIdx + 1) % loadedSwordClashClips.Count;
+            }
+
+            lastSwordClashIndex = nextIdx;
+            lastSwordClashTime = Time.unscaledTime;
+
+            AudioClip clashClip = loadedSwordClashClips[nextIdx];
+            if (clashClip == null) return;
+
+            // Dedicated non-overlapping source: ensures only one sword-clank plays at a time
+            swordClashSource.Stop();
+            swordClashSource.clip = clashClip;
+            swordClashSource.pitch = UnityEngine.Random.Range(0.97f, 1.03f);
+            swordClashSource.volume = sfxVolume * swordClashSfxScale;
+            swordClashSource.Play();
+        }
+
+        /// <summary>
+        /// Plays Victory.ogg once when the player wins/completes the duel.
+        /// </summary>
+        public void PlayVictory()
+        {
+            PlayEndingClip(customVictoryClip != null ? customVictoryClip : proceduralFanfare);
+        }
+
+        /// <summary>
+        /// Plays Defeat.ogg once when the player's health reaches zero / loses the duel.
+        /// </summary>
+        public void PlayDefeat()
+        {
+            PlayEndingClip(customDefeatClip != null ? customDefeatClip : proceduralBoing);
+        }
+
+        /// <summary>
+        /// Stops any currently playing Victory/Defeat clip (e.g. when starting the next duel).
+        /// </summary>
+        public void StopEndingAudio()
+        {
+            if (endingSource != null && endingSource.isPlaying)
+            {
+                endingSource.Stop();
+            }
         }
 
         public void PlayStreakFanfare()
         {
-            PlayClip(customStreakFanfare != null ? customStreakFanfare : proceduralFanfare);
+            PlayClip(customStreakFanfare != null ? customStreakFanfare : proceduralFanfare, 0.78f);
         }
 
         public void PlayBubbleShield()
         {
-            PlayClip(customBubblePop != null ? customBubblePop : proceduralBubblePop);
+            PlayClip(customBubblePop != null ? customBubblePop : proceduralBubblePop, 0.85f);
         }
 
         public void PlayFreezeSpell()
         {
-            PlayClip(customFreezeSound != null ? customFreezeSound : proceduralFreeze);
+            PlayClip(customFreezeSound != null ? customFreezeSound : proceduralFreeze, 0.85f);
         }
 
         public void PlayButtonClick()
         {
-            PlayClip(customButtonClick != null ? customButtonClick : proceduralClick);
+            PlayClip(customButtonClick != null ? customButtonClick : proceduralClick, 0.72f);
         }
 
-        private void PlayClip(AudioClip clip)
+        private void PlayEndingClip(AudioClip clip)
         {
-            if (clip != null && sfxSource != null)
-            {
-                sfxSource.PlayOneShot(clip, sfxVolume);
-            }
+            if (sfxMuted || endingSource == null || clip == null) return;
+
+            endingSource.Stop();
+            endingSource.clip = clip;
+            endingSource.pitch = 1f;
+            endingSource.volume = sfxVolume * endingSfxScale;
+            endingSource.Play();
+        }
+
+        private void PlayClip(AudioClip clip, float scale = 1f)
+        {
+            if (sfxMuted || clip == null || sfxSource == null) return;
+            sfxSource.PlayOneShot(clip, Mathf.Clamp01(sfxVolume * scale));
         }
 
         #endregion
 
-        #region Procedural Audio Synthesis
+        #region Procedural Audio Synthesis (Fallbacks for UI / Spells)
 
         private void GenerateProceduralClips()
         {
-            proceduralChime = CreateArpeggioChime("KidChime", new float[] { 523.25f, 659.25f, 783.99f, 1046.50f }, 0.45f); // C5, E5, G5, C6
+            proceduralChime = CreateArpeggioChime("KidChime", new float[] { 523.25f, 659.25f, 783.99f, 1046.50f }, 0.45f);
             proceduralBoing = CreateCartoonBoing("KidBoing", 340f, 120f, 0.45f);
             proceduralFanfare = CreateTriumphFanfare("KidFanfare", 0.65f);
             proceduralBubblePop = CreateBubblePop("KidBubble", 0.22f);
@@ -296,7 +610,7 @@ namespace DigitDuelist
         {
             int totalSamples = Mathf.CeilToInt(SampleRate * duration);
             float[] samples = new float[totalSamples];
-            float[] chordFreqs = new float[] { 523.25f, 659.25f, 783.99f, 1046.50f }; // C5, E5, G5, C6
+            float[] chordFreqs = new float[] { 523.25f, 659.25f, 783.99f, 1046.50f };
 
             for (int i = 0; i < totalSamples; i++)
             {
@@ -330,7 +644,6 @@ namespace DigitDuelist
             int totalSamples = Mathf.CeilToInt(SampleRate * duration);
             float[] samples = new float[totalSamples];
 
-            // 16-note gentle fantasy RPG arpeggio sequence (D minor / F major peaceful glade)
             float[] melody = new float[]
             {
                 293.66f, 349.23f, 440.00f, 523.25f,
@@ -349,15 +662,12 @@ namespace DigitDuelist
                 float freq = melody[noteIdx];
 
                 float noteLocalT = (i % noteSamples) / (float)SampleRate;
-                // Soft plucked lute/harp decay
                 float noteEnv = Mathf.Exp(-noteLocalT * 4.2f) * Mathf.Sin(Mathf.Clamp01(noteLocalT * 120f) * Mathf.PI * 0.5f);
 
-                // Fundamental + warm octave & fifth overtones
                 float s1 = Mathf.Sin(2f * Mathf.PI * freq * t);
                 float s2 = 0.35f * Mathf.Sin(4f * Mathf.PI * freq * t);
                 float s3 = 0.18f * Mathf.Sin(6f * Mathf.PI * freq * t);
 
-                // Seamless loop edge smoothing (fade in 50ms, fade out 50ms)
                 float edgeFade = 1f;
                 float edgeSamples = SampleRate * 0.05f;
                 if (i < edgeSamples) edgeFade = i / edgeSamples;
@@ -384,11 +694,9 @@ namespace DigitDuelist
                 int noteIndex = Mathf.Clamp(i / noteSamples, 0, freqs.Length - 1);
                 float freq = freqs[noteIndex];
 
-                // Sine wave with bell envelope decay
                 float noteT = (i % noteSamples) / (float)noteSamples;
                 float envelope = Mathf.Exp(-noteT * 3.5f);
                 float wave = Mathf.Sin(2f * Mathf.PI * freq * t);
-                // Soft overtone
                 float overtone = 0.3f * Mathf.Sin(2f * Mathf.PI * freq * 2f * t);
 
                 samples[i] = (wave + overtone) * envelope * 0.7f;
@@ -409,7 +717,6 @@ namespace DigitDuelist
                 float t = (float)i / SampleRate;
                 float norm = (float)i / totalSamples;
 
-                // Pitch bends down with spring bounce vibrato
                 float currentFreq = Mathf.Lerp(startFreq, endFreq, norm * norm);
                 float vibrato = Mathf.Sin(2f * Mathf.PI * 18f * t) * (1f - norm) * 25f;
                 float freqWithVibrato = Mathf.Max(50f, currentFreq + vibrato);
@@ -429,7 +736,7 @@ namespace DigitDuelist
         {
             int totalSamples = Mathf.CeilToInt(SampleRate * duration);
             float[] samples = new float[totalSamples];
-            float[] chordFreqs = new float[] { 392f, 523.25f, 659.25f, 783.99f }; // G4, C5, E5, G5
+            float[] chordFreqs = new float[] { 392f, 523.25f, 659.25f, 783.99f };
 
             for (int i = 0; i < totalSamples; i++)
             {
@@ -443,7 +750,6 @@ namespace DigitDuelist
                 }
                 wave /= chordFreqs.Length;
 
-                // Shimmer vibrato
                 float tremolo = 0.85f + 0.15f * Mathf.Sin(2f * Mathf.PI * 12f * t);
                 float envelope = Mathf.Sin(Mathf.Clamp01(norm * 4f) * Mathf.PI * 0.5f) * (1f - norm * 0.7f);
 
@@ -465,7 +771,6 @@ namespace DigitDuelist
                 float t = (float)i / SampleRate;
                 float norm = (float)i / totalSamples;
 
-                // Frequency sweeps up then pops
                 float freq = Mathf.Lerp(450f, 1300f, norm);
                 float wave = Mathf.Sin(2f * Mathf.PI * freq * t);
                 float envelope = Mathf.Exp(-norm * 8f);
@@ -488,8 +793,8 @@ namespace DigitDuelist
                 float t = (float)i / SampleRate;
                 float norm = (float)i / totalSamples;
 
-                float highChime1 = Mathf.Sin(2f * Mathf.PI * 1760f * t); // A6
-                float highChime2 = Mathf.Sin(2f * Mathf.PI * 2637f * t); // E7
+                float highChime1 = Mathf.Sin(2f * Mathf.PI * 1760f * t);
+                float highChime2 = Mathf.Sin(2f * Mathf.PI * 2637f * t);
                 float chime = (highChime1 + highChime2) * 0.5f;
 
                 float envelope = Mathf.Sin(norm * Mathf.PI) * (1f - norm * 0.5f);

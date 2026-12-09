@@ -128,8 +128,12 @@ namespace DigitDuelist
         {
             if (streak >= 3)
             {
-                // Trigger fanfare & celebration
-                if (KidAudioManager.Instance != null) KidAudioManager.Instance.PlayStreakFanfare();
+                // Avoid overlapping streak fanfare with Victory.ogg on the winning blow
+                bool isWinningBlow = duelController != null && duelController.EnemyCurrentHealth <= 0;
+                if (!isWinningBlow && KidAudioManager.Instance != null)
+                {
+                    KidAudioManager.Instance.PlayStreakFanfare();
+                }
 
                 string cheer = praiseMessages[Random.Range(0, praiseMessages.Length)];
                 if (CombatFXController.Instance != null && duelController != null && duelController.PlayerVisuals != null)

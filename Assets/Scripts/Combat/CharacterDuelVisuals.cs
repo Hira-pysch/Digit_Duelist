@@ -645,8 +645,9 @@ namespace DigitDuelist
 
         /// <summary>
         /// Executes forward attack lunge across the grassy ground with weapon slash against opponent.
+        /// Optional onClashCallback fires synchronized with the forward blade clash animation.
         /// </summary>
-        public void PlayAttack(Vector3 targetDirection, Action onImpactCallback)
+        public void PlayAttack(Vector3 targetDirection, Action onImpactCallback, Action onClashCallback = null)
         {
             if (isDead) return;
             StopActiveAction();
@@ -666,10 +667,10 @@ namespace DigitDuelist
                 horizontalDir.Normalize();
             }
 
-            activeActionCoroutine = StartCoroutine(AttackRoutine(horizontalDir, onImpactCallback));
+            activeActionCoroutine = StartCoroutine(AttackRoutine(horizontalDir, onImpactCallback, onClashCallback));
         }
 
-        private IEnumerator AttackRoutine(Vector3 direction, Action onImpactCallback)
+        private IEnumerator AttackRoutine(Vector3 direction, Action onImpactCallback, Action onClashCallback)
         {
             isPerformingAction = true;
             Vector3 startPos = defaultPosition;
@@ -704,6 +705,7 @@ namespace DigitDuelist
             poseState = ActionPoseState.AttackStrike;
             float strikeTime = attackDuration * 0.34f;
             elapsed = 0f;
+            bool clashTriggered = false;
             while (elapsed < strikeTime)
             {
                 elapsed += Time.deltaTime;
@@ -713,7 +715,20 @@ namespace DigitDuelist
                 Vector3 pos = Vector3.Lerp(windupPos, lungePos, easeIn);
                 pos.y = defaultPosition.y;
                 transform.localPosition = pos;
+
+                // Trigger blade-clash sound synchronized with the forward fencing collision
+                if (!clashTriggered && t >= 0.62f)
+                {
+                    clashTriggered = true;
+                    onClashCallback?.Invoke();
+                }
+
                 yield return null;
+            }
+
+            if (!clashTriggered)
+            {
+                onClashCallback?.Invoke();
             }
 
             posePhase = 1f;

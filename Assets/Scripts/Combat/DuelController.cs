@@ -37,6 +37,7 @@ namespace DigitDuelist
         [Header("Current Question")]
         private MathQuestion currentQuestion;
         private int currentStreak = 0;
+        private bool hasPlayedEndingSfx = false;
 
         // Events for UI and Sound systems
         public event Action<MathQuestion> OnNewQuestionGenerated;
@@ -136,6 +137,17 @@ namespace DigitDuelist
 
             enemyCurrentHealth = enemyMaxHealth;
             currentStreak = 0;
+            hasPlayedEndingSfx = false;
+
+            if (KidAudioManager.Instance != null)
+            {
+                KidAudioManager.Instance.StopEndingAudio();
+            }
+
+            if (GameplayBGMController.ActiveInstance != null)
+            {
+                GameplayBGMController.ActiveInstance.ResumeGameplayBGM();
+            }
 
             if (playerData != null)
             {
@@ -246,6 +258,11 @@ namespace DigitDuelist
                         enemyCurrentHealth = Mathf.Max(0, enemyCurrentHealth - damage);
                         OnEnemyHealthChanged?.Invoke(enemyCurrentHealth, enemyMaxHealth);
 
+                        if (KidAudioManager.Instance != null)
+                        {
+                            KidAudioManager.Instance.PlaySwordClash();
+                        }
+
                         if (enemyVisuals != null) enemyVisuals.PlayHitReaction(attackDir);
 
                         // Floating damage number & combat spark bursts
@@ -304,6 +321,19 @@ namespace DigitDuelist
                 // Check if enemy defeated
                 if (enemyCurrentHealth <= 0)
                 {
+                    if (!hasPlayedEndingSfx)
+                    {
+                        hasPlayedEndingSfx = true;
+                        if (GameplayBGMController.ActiveInstance != null)
+                        {
+                            GameplayBGMController.ActiveInstance.FadeOutAndStop();
+                        }
+                        if (KidAudioManager.Instance != null)
+                        {
+                            KidAudioManager.Instance.PlayVictory();
+                        }
+                    }
+
                     if (enemyVisuals != null) enemyVisuals.PlayDefeat();
                     if (playerVisuals != null) playerVisuals.PlayVictory();
 
@@ -345,11 +375,20 @@ namespace DigitDuelist
                         {
                             int playerDef = playerData != null ? playerData.defense : 0;
                             int netDamage = Mathf.Max(5, enemyAttackPower - playerDef);
+                            bool tookDamage = false;
 
                             if (playerData != null)
                             {
+                                int previousHealth = playerData.playerHealth;
                                 playerData.playerHealth = Mathf.Max(0, playerData.playerHealth - netDamage);
+                                tookDamage = playerData.playerHealth < previousHealth;
                                 OnPlayerHealthChanged?.Invoke(playerData.playerHealth, playerData.maxHealth);
+                            }
+
+                            // Play Hit.ogg strictly when actual damage is received from enemy's strike
+                            if (tookDamage && KidAudioManager.Instance != null)
+                            {
+                                KidAudioManager.Instance.PlayPlayerHit();
                             }
 
                             if (playerVisuals != null) playerVisuals.PlayHitReaction(enemyAttackDir);
@@ -365,14 +404,28 @@ namespace DigitDuelist
                                     CombatFXController.Instance.SpawnFloatingText(playerPos + Vector3.up * 0.7f, $"🛡️ -{playerDef} DEFENSE", new Color(0.35f, 0.75f, 1f), 3.8f);
                                 }
                             }
+                        },
+                        onClashCallback: () =>
+                        {
+                            // Play randomized non-repeating sword clank synchronized with enemy's strike collision
+                            if (KidAudioManager.Instance != null)
+                            {
+                                KidAudioManager.Instance.PlaySwordClash();
+                            }
                         });
                     }
                     else if (playerData != null)
                     {
                         int playerDef = playerData.defense;
                         int netDamage = Mathf.Max(5, enemyAttackPower - playerDef);
+                        int previousHealth = playerData.playerHealth;
                         playerData.playerHealth = Mathf.Max(0, playerData.playerHealth - netDamage);
                         OnPlayerHealthChanged?.Invoke(playerData.playerHealth, playerData.maxHealth);
+
+                        if (playerData.playerHealth < previousHealth && KidAudioManager.Instance != null)
+                        {
+                            KidAudioManager.Instance.PlayPlayerHit();
+                        }
                     }
 
                     yield return new WaitForSeconds(0.65f);
@@ -380,6 +433,19 @@ namespace DigitDuelist
                     // Check if player needs a practice break
                     if (playerData != null && playerData.playerHealth <= 0)
                     {
+                        if (!hasPlayedEndingSfx)
+                        {
+                            hasPlayedEndingSfx = true;
+                            if (GameplayBGMController.ActiveInstance != null)
+                            {
+                                GameplayBGMController.ActiveInstance.FadeOutAndStop();
+                            }
+                            if (KidAudioManager.Instance != null)
+                            {
+                                KidAudioManager.Instance.PlayDefeat();
+                            }
+                        }
+
                         if (BossChoiceFlipper.Instance != null) BossChoiceFlipper.Instance.ResetButtonsToDefaultHomePositions();
                         if (playerVisuals != null) playerVisuals.PlayDefeat();
                         if (enemyVisuals != null) enemyVisuals.PlayVictory();

@@ -876,6 +876,14 @@ namespace DigitDuelist
             Button btn = FindButtonRecursively(buttonName);
             if (btn != null)
             {
+                // Synchronize DigitDuelistButtonAction BEFORE clearing listeners so AddComponent.Awake
+                // cannot leave a duplicate ExecuteAction listener attached alongside the direct binding.
+                if (actionType.HasValue)
+                {
+                    DigitDuelistButtonAction dba = btn.GetComponent<DigitDuelistButtonAction>() ?? btn.gameObject.AddComponent<DigitDuelistButtonAction>();
+                    dba.ActionType = actionType.Value;
+                }
+
                 btn.onClick.RemoveAllListeners();
                 btn.onClick.AddListener(action);
                 btn.interactable = true;
@@ -898,13 +906,6 @@ namespace DigitDuelist
                 foreach (var t in legacyTexts)
                 {
                     if (t != null) t.raycastTarget = false;
-                }
-
-                // Synchronize DigitDuelistButtonAction as a secondary self-healing hook
-                if (actionType.HasValue)
-                {
-                    DigitDuelistButtonAction dba = btn.GetComponent<DigitDuelistButtonAction>() ?? btn.gameObject.AddComponent<DigitDuelistButtonAction>();
-                    dba.ActionType = actionType.Value;
                 }
 
                 Debug.Log($"[UIManager] Successfully bound click listener to '{buttonName}'.");

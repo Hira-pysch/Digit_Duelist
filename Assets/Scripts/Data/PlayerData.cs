@@ -57,25 +57,31 @@ namespace DigitDuelist
         }
 
         /// <summary>
-        /// Adds XP and checks for level up thresholds.
+        /// Adds XP and rolls over the XP threshold bar without advancing stage/duel currentLevel.
+        /// Stage progression (currentLevel) advances strictly by +1 via LevelUp() only when
+        /// the current enemy is defeated in GameManager.OnLevelComplete(), preventing skipped
+        /// levels and ensuring 5-level Milestone Rewards always trigger on levels 5, 10, 15, etc.
         /// </summary>
         public bool AddXP(int amount)
         {
-            xp += amount;
-            bool leveledUp = false;
+            if (amount <= 0) return false;
 
-            while (xp >= xpToNextLevel)
+            xp += amount;
+            bool thresholdReached = false;
+
+            while (xp >= xpToNextLevel && xpToNextLevel > 0)
             {
                 xp -= xpToNextLevel;
-                LevelUp();
-                leveledUp = true;
+                xpToNextLevel = Mathf.RoundToInt(xpToNextLevel * 1.25f);
+                thresholdReached = true;
             }
 
-            return leveledUp;
+            return thresholdReached;
         }
 
         /// <summary>
-        /// Increases level and restores player health to current Max Health.
+        /// Advances to the next duel level by exactly +1 and restores player health to current Max Health.
+        /// Called strictly when the current duel level is completed.
         /// Asymmetric scaling: Max Health does NOT grow automatically on level up;
         /// it ONLY increases when the player selects the Health Boost upgrade.
         /// </summary>
@@ -83,7 +89,6 @@ namespace DigitDuelist
         {
             currentLevel++;
             playerHealth = maxHealth; // Full heal to current max health
-            xpToNextLevel = Mathf.RoundToInt(xpToNextLevel * 1.25f);
         }
 
         public void ResetHealth()

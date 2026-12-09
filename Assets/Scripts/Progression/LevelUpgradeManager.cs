@@ -94,24 +94,24 @@ namespace DigitDuelist
                 new UpgradeBuffOption
                 {
                     type = UpgradeBuffType.AttackBoost,
-                    title = "⚔️ ATTACK BOOST",
-                    description = $"Increase strike damage on correct answers.\n<size=80%>(Current: {currentAtk} → <b>{currentAtk + attackBoostAmount}</b>)</size>",
+                    title = "ATTACK BOOST",
+                    description = $"Increase strike damage on correct answers.\n<size=85%>(Current: {currentAtk} → <b>{currentAtk + attackBoostAmount}</b>)</size>",
                     bonusValueText = $"+{attackBoostAmount} ATK",
                     themeColor = new Color(0.95f, 0.35f, 0.25f, 1f)
                 },
                 new UpgradeBuffOption
                 {
                     type = UpgradeBuffType.HealthBoost,
-                    title = "💖 HEALTH BOOST",
-                    description = $"Expand max vitality and restore full health.\n<size=80%>(Current: {currentHp} → <b>{currentHp + healthBoostAmount}</b>)</size>",
+                    title = "HEALTH BOOST",
+                    description = $"Expand max vitality and restore full health.\n<size=85%>(Current: {currentHp} → <b>{currentHp + healthBoostAmount}</b>)</size>",
                     bonusValueText = $"+{healthBoostAmount} HP",
                     themeColor = new Color(0.25f, 0.85f, 0.45f, 1f)
                 },
                 new UpgradeBuffOption
                 {
                     type = UpgradeBuffType.DefenseBoost,
-                    title = "🛡️ DEFENSE BOOST",
-                    description = $"Fortify armor to absorb incoming mistakes.\n<size=80%>(Current: {currentDef} → <b>{currentDef + defenseBoostAmount}</b>)</size>",
+                    title = "DEFENSE BOOST",
+                    description = $"Fortify armor to absorb incoming mistakes.\n<size=85%>(Current: {currentDef} → <b>{currentDef + defenseBoostAmount}</b>)</size>",
                     bonusValueText = $"+{defenseBoostAmount} DEF",
                     themeColor = new Color(0.25f, 0.65f, 1f, 1f)
                 }
