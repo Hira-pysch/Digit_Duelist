@@ -770,55 +770,12 @@ namespace DigitDuelist
 
         private void EnsureHUDExitButton()
         {
+            // Consolidated into the single top-right MENU button (Btn_HUD_Pause).
+            // Hide any legacy Btn_HUD_Exit object if present in the scene.
             Button existingExitBtn = FindButtonRecursively("Btn_HUD_Exit");
-            GameObject exitBtnGo = existingExitBtn != null ? existingExitBtn.gameObject : null;
-            if (exitBtnGo == null)
+            if (existingExitBtn != null)
             {
-                Button pauseBtn = FindButtonRecursively("Btn_HUD_Pause");
-                Transform parent = pauseBtn != null ? pauseBtn.transform.parent : null;
-                if (parent == null)
-                {
-                    GameObject gameplayPanel = FindScenePanel("Gameplay_Panel");
-                    if (gameplayPanel != null) parent = gameplayPanel.transform;
-                }
-
-                if (parent != null)
-                {
-                    exitBtnGo = new GameObject("Btn_HUD_Exit", typeof(RectTransform));
-                    exitBtnGo.transform.SetParent(parent, false);
-
-                    RectTransform rt = exitBtnGo.GetComponent<RectTransform>();
-                    rt.anchorMin = new Vector2(1f, 1f);
-                    rt.anchorMax = new Vector2(1f, 1f);
-                    rt.pivot = new Vector2(1f, 1f);
-                    rt.anchoredPosition = new Vector2(-194f, -18f);
-                    rt.sizeDelta = new Vector2(142f, 54f);
-
-                    Image img = exitBtnGo.AddComponent<Image>();
-                    img.sprite = SettingsUIThemeBuilder.WoodCrimsonPlankSprite;
-                    img.type = Image.Type.Sliced;
-                    img.color = Color.white;
-                    img.raycastTarget = true;
-
-                    Button btn = exitBtnGo.AddComponent<Button>();
-                    btn.onClick.AddListener(OpenLeaveDuelModal);
-
-                    GameObject lbl = new GameObject("Label", typeof(RectTransform));
-                    lbl.transform.SetParent(exitBtnGo.transform, false);
-                    RectTransform lblRt = lbl.GetComponent<RectTransform>();
-                    lblRt.anchorMin = Vector2.zero;
-                    lblRt.anchorMax = Vector2.one;
-                    lblRt.offsetMin = new Vector2(36f, 0f);
-                    lblRt.offsetMax = new Vector2(-10f, 0f);
-
-                    TextMeshProUGUI tmp = lbl.AddComponent<TextMeshProUGUI>();
-                    tmp.text = "EXIT";
-                    tmp.fontSize = 20f;
-                    tmp.fontStyle = FontStyles.Bold;
-                    tmp.alignment = TextAlignmentOptions.Center;
-                    tmp.color = Color.white;
-                    tmp.raycastTarget = false;
-                }
+                existingExitBtn.gameObject.SetActive(false);
             }
         }
 
@@ -2086,7 +2043,7 @@ namespace DigitDuelist
                 UpdateStreakUI(duelController != null ? duelController.CurrentStreak : 0);
             }
 
-            // 3. Top-Right PAUSE & EXIT wooden planks
+            // 3. Top-Right unified MENU wooden plank
             hudPauseButton = FindButtonRecursively("Btn_HUD_Pause");
             if (hudPauseButton != null)
             {
@@ -2099,8 +2056,8 @@ namespace DigitDuelist
                 StyleActionPlankButton(
                     hudPauseButton,
                     SettingsUIThemeBuilder.RivetedWoodPlankSprite,
-                    SettingsUIThemeBuilder.SettingIconType.Pause,
-                    "PAUSE",
+                    SettingsUIThemeBuilder.SettingIconType.Menu,
+                    "MENU",
                     SettingsUIThemeBuilder.HighContrastIvory,
                     21f,
                     1.03f,
@@ -2110,21 +2067,7 @@ namespace DigitDuelist
             hudExitButton = FindButtonRecursively("Btn_HUD_Exit");
             if (hudExitButton != null)
             {
-                RectTransform eRt = hudExitButton.GetComponent<RectTransform>();
-                eRt.anchorMin = new Vector2(1f, 1f);
-                eRt.anchorMax = new Vector2(1f, 1f);
-                eRt.pivot = new Vector2(1f, 1f);
-                eRt.anchoredPosition = new Vector2(-194f, -18f);
-                eRt.sizeDelta = new Vector2(142f, 54f);
-                StyleActionPlankButton(
-                    hudExitButton,
-                    SettingsUIThemeBuilder.WoodCrimsonPlankSprite,
-                    SettingsUIThemeBuilder.SettingIconType.ExitDoor,
-                    "EXIT",
-                    SettingsUIThemeBuilder.HighContrastIvory,
-                    21f,
-                    1.03f,
-                    0.95f);
+                hudExitButton.gameObject.SetActive(false);
             }
 
             // 4. Turn Timer Bar inside wooden trough with brass end-caps

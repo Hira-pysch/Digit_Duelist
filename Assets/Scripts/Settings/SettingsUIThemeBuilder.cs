@@ -134,7 +134,8 @@ namespace DigitDuelist
             Scroll,
             Gear,
             ExitDoor,
-            BackArrow
+            BackArrow,
+            Menu
         }
 
         // Cached procedural sprites
@@ -1638,6 +1639,14 @@ namespace DigitDuelist
                         float head1 = SegmentSDF(p, new Vector2(-0.56f, 0f), new Vector2(-0.10f, 0.42f)) - 0.11f;
                         float head2 = SegmentSDF(p, new Vector2(-0.56f, 0f), new Vector2(-0.10f, -0.42f)) - 0.11f;
                         return Mathf.Min(shaft, Mathf.Min(head1, head2));
+                    }
+
+                case SettingIconType.Menu:
+                    {
+                        float topBar = RoundedRectSDF(p - new Vector2(0f, 0.36f), new Vector2(0.56f, 0.11f), 0.06f);
+                        float midBar = RoundedRectSDF(p, new Vector2(0.56f, 0.11f), 0.06f);
+                        float botBar = RoundedRectSDF(p - new Vector2(0f, -0.36f), new Vector2(0.56f, 0.11f), 0.06f);
+                        return Mathf.Min(topBar, Mathf.Min(midBar, botBar));
                     }
 
                 default:
