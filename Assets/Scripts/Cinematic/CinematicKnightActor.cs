@@ -26,9 +26,13 @@ namespace DigitDuelist
             Idle,
             ReadyDraw,
             Taunt,
+            DialogueChallenge,
+            DialogueDetermined,
             Run,
             AttackWindup,
             AttackStrike,
+            ParryBlock,
+            ClashRecoil,
             ClashHold,
             AttackRecover
         }
@@ -49,6 +53,9 @@ namespace DigitDuelist
         [SerializeField] private string idleTriggerName = "Idle";
         [SerializeField] private string readyTriggerName = "Ready";
         [SerializeField] private string tauntTriggerName = "Taunt";
+        [SerializeField] private string dialogueChallengeTriggerName = "DialogueChallenge";
+        [SerializeField] private string dialogueDeterminedTriggerName = "DialogueDetermined";
+        [SerializeField] private string blockTriggerName = "Block";
         [SerializeField] private string runBoolName = "IsRunning";
         [SerializeField] private string runTriggerName = "Run";
         [SerializeField] private string attackTriggerName = "Attack";
@@ -58,11 +65,13 @@ namespace DigitDuelist
         [SerializeField] private float breatheHeight = 0.06f;
         [SerializeField] private float idleSwayAngle = 2.2f;
         [SerializeField] private float runCycleSpeed = 12.5f;
-        [SerializeField] private float runStrideBob = 0.11f;
+        [SerializeField] private float runStrideBob = 0.055f;
+        [SerializeField] private bool showGroundContactShadow = true;
 
         // Runtime pose state
         private CinematicPoseState poseState = CinematicPoseState.Idle;
         private float posePhase = 0f;
+        private float activeStrikeTiltDeg = 0f;
         private float runCyclePhase = 0f;
         private float idleTimeOffset = 0f;
         private float baseGroundY;
@@ -71,6 +80,8 @@ namespace DigitDuelist
 
         private TrailRenderer weaponTrail;
         private GameObject groundShadowGo;
+        private Texture2D cachedShadowTex;
+        private Material cachedShadowMat;
         private Coroutine activePoseRoutine;
 
         // Cached Synty PolygonKnights skeleton bones
@@ -143,6 +154,20 @@ namespace DigitDuelist
             RestoreBindPose();
         }
 
+        private void OnDestroy()
+        {
+            if (cachedShadowMat != null)
+            {
+                Destroy(cachedShadowMat);
+                cachedShadowMat = null;
+            }
+            if (cachedShadowTex != null)
+            {
+                Destroy(cachedShadowTex);
+                cachedShadowTex = null;
+            }
+        }
+
         private void OnValidate()
         {
             facingRight = faceRightByDefault;
@@ -162,7 +187,10 @@ namespace DigitDuelist
             if (Application.isPlaying)
             {
                 SetupWeaponTrail();
-                EnsureGroundContactShadow();
+                if (showGroundContactShadow)
+                {
+                    EnsureGroundContactShadow();
+                }
             }
         }
 
@@ -173,6 +201,35 @@ namespace DigitDuelist
         {
             facingRight = faceRight;
             transform.rotation = Quaternion.Euler(0f, faceRight ? rightFacingYaw : leftFacingYaw, 0f);
+        }
+
+        /// <summary>
+        /// Allows runtime alignment of the actor's ground Y plane while keeping its X and Z coordinates.
+        /// </summary>
+        public void SetGroundY(float newGroundY)
+        {
+            groundY = newGroundY;
+            baseGroundY = newGroundY;
+            Vector3 p = transform.position;
+            p.y = newGroundY;
+            transform.position = p;
+        }
+
+        /// <summary>
+        /// Enables or disables the soft ground contact shadow under the actor's boots.
+        /// </summary>
+        public void SetGroundShadowEnabled(bool enabled)
+        {
+            showGroundContactShadow = enabled;
+            if (enabled && Application.isPlaying)
+            {
+                EnsureGroundContactShadow();
+                UpdateGroundShadowAnchor();
+            }
+            if (groundShadowGo != null)
+            {
+                groundShadowGo.SetActive(enabled);
+            }
         }
 
         /// <summary>
@@ -244,6 +301,53 @@ namespace DigitDuelist
         }
 
         /// <summary>
+        /// Plays confident, challenging speaking body language & weapon gestures (Scene 2 Rival Knight).
+        /// </summary>
+        public void PlayDialogueChallenge(float duration = 4.5f)
+        {
+            StopPoseRoutine();
+            SetAnimatorBool(runBoolName, false);
+            TriggerAnimator(dialogueChallengeTriggerName);
+
+            if (Application.isPlaying)
+            {
+                activePoseRoutine = StartCoroutine(DialoguePoseRoutine(CinematicPoseState.DialogueChallenge, duration));
+            }
+        }
+
+        /// <summary>
+        /// Plays brave, determined speaking body language & sword/shield salute (Scene 2 Player Knight).
+        /// </summary>
+        public void PlayDialogueDetermined(float duration = 4.5f)
+        {
+            StopPoseRoutine();
+            SetAnimatorBool(runBoolName, false);
+            TriggerAnimator(dialogueDeterminedTriggerName);
+
+            if (Application.isPlaying)
+            {
+                activePoseRoutine = StartCoroutine(DialoguePoseRoutine(CinematicPoseState.DialogueDetermined, duration));
+            }
+        }
+
+        /// <summary>
+        /// Computes approximate world-space midpoint of this actor's held blade for exact spark VFX placement.
+        /// </summary>
+        public Vector3 GetWeaponClashWorldPoint()
+        {
+            if (weaponRightHand != null && weaponRightHand != handR)
+            {
+                return weaponRightHand.position + weaponRightHand.up * 0.48f;
+            }
+            if (handR != null)
+            {
+                return handR.position + transform.forward * 0.45f + Vector3.up * 0.25f;
+            }
+            float dir = facingRight ? 1f : -1f;
+            return new Vector3(transform.position.x + dir * 0.85f, baseGroundY + 1.25f, lockedZ);
+        }
+
+        /// <summary>
         /// Plays a single dramatic stationary/step-forward weapon slash (used in Beat 3 Montage).
         /// </summary>
         public void PlayAttackFlourish(float duration = 0.85f, float stepForwardX = 0.65f, Action onStrikePeak = null)
@@ -311,6 +415,195 @@ namespace DigitDuelist
         }
 
         /// <summary>
+        /// Performs controlled combat footwork step along the X-axis (forward advance or tactical step-back)
+        /// without breaking stance or eye contact.
+        /// </summary>
+        public IEnumerator StepFootworkXCoroutine(float targetX, float duration)
+        {
+            StopPoseRoutine();
+            Vector3 startPos = transform.position;
+            float startX = startPos.x;
+            lockedZ = startPos.z;
+            baseGroundY = groundY;
+
+            poseState = CinematicPoseState.Run;
+            float safeDuration = Mathf.Max(0.05f, duration);
+            float elapsed = 0f;
+
+            while (elapsed < safeDuration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / safeDuration);
+                float eased = t * t * (3f - 2f * t);
+
+                runCyclePhase += Time.deltaTime * (runCycleSpeed * 0.85f);
+                float bob = Mathf.Abs(Mathf.Sin(runCyclePhase)) * (runStrideBob * 0.65f);
+                float x = Mathf.Lerp(startX, targetX, eased);
+                transform.position = new Vector3(x, baseGroundY + bob, lockedZ);
+                yield return null;
+            }
+
+            transform.position = new Vector3(targetX, baseGroundY, lockedZ);
+            poseState = CinematicPoseState.Idle;
+            posePhase = 0f;
+        }
+
+        /// <summary>
+        /// Executes one choreographed duel attack exchange with windup footwork, forward cleave,
+        /// exact collision callback when blades visually meet, locked blade tension, and recoil step back.
+        /// </summary>
+        public IEnumerator DuelExchangeStrikeCoroutine(
+            float strikeX,
+            float recoverX,
+            float windupDuration,
+            float strikeDuration,
+            float clashHoldDuration,
+            float recoverDuration,
+            float bladeTiltDeg,
+            Action onExactContactCallback = null)
+        {
+            StopPoseRoutine();
+            SetAnimatorBool(runBoolName, false);
+            TriggerAnimator(attackTriggerName);
+            activeStrikeTiltDeg = bladeTiltDeg;
+
+            float startX = transform.position.x;
+            float dir = facingRight ? 1f : -1f;
+            float windupX = startX - dir * 0.16f;
+
+            // 1. Coiled wind-up & back-foot weight shift
+            poseState = CinematicPoseState.AttackWindup;
+            float safeWindup = Mathf.Max(0.05f, windupDuration);
+            float elapsed = 0f;
+            while (elapsed < safeWindup)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / safeWindup);
+                posePhase = t;
+                transform.position = new Vector3(Mathf.Lerp(startX, windupX, t), baseGroundY, lockedZ);
+                yield return null;
+            }
+
+            // 2. Fast forward cleave into target's guard -> trigger contact SFX/VFX right as blades meet!
+            SetWeaponTrailEmitting(true);
+            poseState = CinematicPoseState.AttackStrike;
+            float safeStrike = Mathf.Max(0.05f, strikeDuration);
+            elapsed = 0f;
+            bool contactFired = false;
+
+            while (elapsed < safeStrike)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / safeStrike);
+                float ease = t * t;
+                posePhase = ease;
+                transform.position = new Vector3(Mathf.Lerp(windupX, strikeX, ease), baseGroundY, lockedZ);
+
+                if (!contactFired && t >= 0.88f)
+                {
+                    contactFired = true;
+                    onExactContactCallback?.Invoke();
+                }
+
+                yield return null;
+            }
+
+            if (!contactFired)
+            {
+                onExactContactCallback?.Invoke();
+            }
+
+            // 3. Momentary locked steel-on-steel tension
+            transform.position = new Vector3(strikeX, baseGroundY, lockedZ);
+            SetWeaponTrailEmitting(false);
+            poseState = CinematicPoseState.ClashHold;
+            posePhase = 1f;
+            if (clashHoldDuration > 0.01f)
+            {
+                yield return new WaitForSeconds(clashHoldDuration);
+            }
+
+            // 4. Physical recoil & footwork reset
+            poseState = CinematicPoseState.AttackRecover;
+            float safeRec = Mathf.Max(0.06f, recoverDuration);
+            elapsed = 0f;
+            while (elapsed < safeRec)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / safeRec);
+                float easeOut = Mathf.Sin(t * Mathf.PI * 0.5f);
+                posePhase = easeOut;
+                transform.position = new Vector3(Mathf.Lerp(strikeX, recoverX, easeOut), baseGroundY, lockedZ);
+                yield return null;
+            }
+
+            transform.position = new Vector3(recoverX, baseGroundY, lockedZ);
+            activeStrikeTiltDeg = 0f;
+            poseState = CinematicPoseState.Idle;
+            posePhase = 0f;
+        }
+
+        /// <summary>
+        /// Synchronized defensive block & recoil reaction paired directly against DuelExchangeStrikeCoroutine
+        /// so the defender physically intercepts the attacker's blade with sword & shield before stepping back.
+        /// </summary>
+        public IEnumerator DuelExchangeBlockCoroutine(
+            float braceX,
+            float recoilBackX,
+            float engageDuration,
+            float clashHoldDuration,
+            float recoilDuration,
+            Action onExactBlockImpact = null)
+        {
+            StopPoseRoutine();
+            SetAnimatorBool(runBoolName, false);
+            TriggerAnimator(blockTriggerName);
+
+            float startX = transform.position.x;
+
+            // 1. Step into braced ParryBlock stance right as incoming strike sweeps forward
+            poseState = CinematicPoseState.ParryBlock;
+            float safeEngage = Mathf.Max(0.05f, engageDuration);
+            float elapsed = 0f;
+            while (elapsed < safeEngage)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / safeEngage);
+                posePhase = t * 0.85f;
+                transform.position = new Vector3(Mathf.Lerp(startX, braceX, t), baseGroundY, lockedZ);
+                yield return null;
+            }
+
+            // Full shield & blade impact absorb right on contact frame
+            posePhase = 1f;
+            transform.position = new Vector3(braceX, baseGroundY, lockedZ);
+            onExactBlockImpact?.Invoke();
+
+            if (clashHoldDuration > 0.01f)
+            {
+                yield return new WaitForSeconds(clashHoldDuration);
+            }
+
+            // 2. Physical stagger/pushback footstep & guard recovery
+            poseState = CinematicPoseState.ClashRecoil;
+            float safeRecoil = Mathf.Max(0.06f, recoilDuration);
+            elapsed = 0f;
+            while (elapsed < safeRecoil)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / safeRecoil);
+                posePhase = t;
+                float moveT = Mathf.Sin(t * Mathf.PI * 0.5f);
+                transform.position = new Vector3(Mathf.Lerp(braceX, recoilBackX, moveT), baseGroundY, lockedZ);
+                yield return null;
+            }
+
+            transform.position = new Vector3(recoilBackX, baseGroundY, lockedZ);
+            poseState = CinematicPoseState.Idle;
+            posePhase = 0f;
+        }
+
+        /// <summary>
         /// Executes the windup + cleave strike synchronized with the Beat 4 center-arena clash,
         /// ending in a locked blade clash pose on impact.
         /// </summary>
@@ -323,6 +616,7 @@ namespace DigitDuelist
             StopPoseRoutine();
             SetAnimatorBool(runBoolName, false);
             TriggerAnimator(attackTriggerName);
+            activeStrikeTiltDeg = 0f;
 
             float startX = transform.position.x;
             float dir = facingRight ? 1f : -1f;
@@ -410,6 +704,26 @@ namespace DigitDuelist
             }
 
             SetWeaponTrailEmitting(false);
+            poseState = CinematicPoseState.Idle;
+            posePhase = 0f;
+            activePoseRoutine = null;
+        }
+
+        private IEnumerator DialoguePoseRoutine(CinematicPoseState targetState, float duration)
+        {
+            poseState = targetState;
+            posePhase = 0f;
+            SetWeaponTrailEmitting(false);
+
+            float safeDuration = Mathf.Max(0.3f, duration);
+            float elapsed = 0f;
+            while (elapsed < safeDuration)
+            {
+                elapsed += Time.deltaTime;
+                posePhase = Mathf.Clamp01(elapsed / safeDuration);
+                yield return null;
+            }
+
             poseState = CinematicPoseState.Idle;
             posePhase = 0f;
             activePoseRoutine = null;
@@ -534,6 +848,7 @@ namespace DigitDuelist
             }
 
             EnsureWeaponAndShieldScale();
+            UpdateGroundShadowAnchor();
 
             // If user assigned a real AnimatorController with clips, let Unity's Animator drive the rig.
             if (HasValidAnimatorController && animator.enabled)
@@ -793,6 +1108,53 @@ namespace DigitDuelist
                     break;
                 }
 
+                case CinematicPoseState.DialogueChallenge:
+                {
+                    // Confident Rival speech: upright chest, chin raised, rhythmic weapon point/assertive gestures & weight shift
+                    float t = Mathf.Clamp01(posePhase);
+                    float env = Mathf.Sin(t * Mathf.PI);
+                    float cadence = 0.5f + 0.5f * Mathf.Sin(t * Mathf.PI * 5.0f);
+                    float nod = Mathf.Sin(t * Mathf.PI * 7.0f) * 3.5f;
+                    float g = Mathf.Clamp01(env * (0.45f + 0.55f * cadence));
+
+                    rightUpperArmDir = Vector3.Lerp(rightUpperArmDir, new Vector3(0.36f, -0.20f + g * 0.34f, 0.85f), env);
+                    rightForearmDir = Vector3.Lerp(rightForearmDir, new Vector3(0.10f, 0.42f + g * 0.28f, 0.84f), env);
+                    leftUpperArmDir = Vector3.Lerp(leftUpperArmDir, new Vector3(-0.46f, -0.58f, 0.52f), env);
+                    leftForearmDir = Vector3.Lerp(leftForearmDir, new Vector3(0.14f, 0.22f, 0.90f), env);
+                    bladeUpDir = Vector3.Slerp(bladeUpDir, new Vector3(0.08f, 0.72f + g * 0.18f, 0.66f), env);
+
+                    torsoPitch = Mathf.Lerp(torsoPitch, -6.5f + nod * 0.4f, env);
+                    torsoTwist = Mathf.Lerp(torsoTwist, -12f + Mathf.Sin(t * Mathf.PI * 3.0f) * 8f, env);
+                    animateLegs = true;
+                    rThighPitchDeg = 8f * env;
+                    lThighPitchDeg = -8f * env;
+                    break;
+                }
+
+                case CinematicPoseState.DialogueDetermined:
+                {
+                    // Brave Player response: shield lifted firmly across chest, sword raised into resolute vow, steady nod
+                    float t = Mathf.Clamp01(posePhase);
+                    float env = Mathf.Sin(t * Mathf.PI);
+                    float beat = 0.5f + 0.5f * Mathf.Sin(t * Mathf.PI * 4.0f);
+                    float raise = Mathf.Clamp01(env * (0.55f + 0.45f * beat));
+
+                    rightUpperArmDir = Vector3.Lerp(rightUpperArmDir, new Vector3(0.24f, 0.14f + raise * 0.24f, 0.88f), env);
+                    rightForearmDir = Vector3.Lerp(rightForearmDir, new Vector3(-0.08f, 0.62f + raise * 0.22f, 0.72f), env);
+                    leftUpperArmDir = Vector3.Lerp(leftUpperArmDir, new Vector3(-0.30f, -0.44f, 0.84f), env);
+                    leftForearmDir = Vector3.Lerp(leftForearmDir, new Vector3(0.32f, 0.30f, 0.88f), env);
+                    bladeUpDir = Vector3.Slerp(bladeUpDir, new Vector3(-0.06f, 0.92f, 0.36f), env);
+
+                    torsoPitch = Mathf.Lerp(torsoPitch, 6f + Mathf.Sin(t * Mathf.PI * 5.0f) * 2.5f, env);
+                    torsoTwist = Mathf.Lerp(torsoTwist, -10f * beat, env);
+                    animateLegs = true;
+                    rThighPitchDeg = 10f * env;
+                    rShinPitchDeg = -4f * env;
+                    lThighPitchDeg = -10f * env;
+                    lShinPitchDeg = -12f * env;
+                    break;
+                }
+
                 case CinematicPoseState.Run:
                 {
                     // Dynamic forward sprint along X-axis with pumping arms and alternating leg stride
@@ -824,11 +1186,12 @@ namespace DigitDuelist
                 case CinematicPoseState.AttackWindup:
                 {
                     float t = Mathf.Clamp01(posePhase);
-                    rightUpperArmDir = Vector3.Lerp(rightUpperArmDir, new Vector3(0.50f, 0.38f, -0.22f), t);
-                    rightForearmDir = Vector3.Lerp(rightForearmDir, new Vector3(0.15f, 0.88f, -0.26f), t);
+                    float sideOffset = Mathf.Clamp(activeStrikeTiltDeg / 45f, -0.4f, 0.4f);
+                    rightUpperArmDir = Vector3.Lerp(rightUpperArmDir, new Vector3(0.50f + sideOffset * 0.2f, 0.40f, -0.20f), t);
+                    rightForearmDir = Vector3.Lerp(rightForearmDir, new Vector3(0.15f + sideOffset * 0.25f, 0.88f, -0.24f), t);
                     leftUpperArmDir = Vector3.Lerp(leftUpperArmDir, new Vector3(-0.48f, -0.52f, 0.58f), t);
                     leftForearmDir = Vector3.Lerp(leftForearmDir, new Vector3(-0.10f, 0.25f, 0.92f), t);
-                    bladeUpDir = Vector3.Slerp(bladeUpDir, new Vector3(0.10f, 0.78f, -0.62f), t);
+                    bladeUpDir = Vector3.Slerp(bladeUpDir, new Vector3(0.12f + sideOffset * 0.35f, 0.78f, -0.58f), t);
                     torsoPitch = Mathf.Lerp(torsoPitch, -14f, t);
                     torsoTwist = Mathf.Lerp(torsoTwist, -26f, t);
                     break;
@@ -838,18 +1201,23 @@ namespace DigitDuelist
                 case CinematicPoseState.ClashHold:
                 {
                     float t = poseState == CinematicPoseState.ClashHold ? 1f : Mathf.Clamp01(posePhase);
-                    Vector3 windUpper = new Vector3(0.50f, 0.38f, -0.22f);
-                    Vector3 windFore = new Vector3(0.15f, 0.88f, -0.26f);
-                    Vector3 windBlade = new Vector3(0.10f, 0.78f, -0.62f);
+                    float sideOffset = Mathf.Clamp(activeStrikeTiltDeg / 45f, -0.4f, 0.4f);
+                    float holdTremor = (poseState == CinematicPoseState.ClashHold && Application.isPlaying)
+                        ? Mathf.Sin(Time.time * 42f) * 0.025f
+                        : 0f;
 
-                    Vector3 cleaveUpper = new Vector3(0.16f, -0.18f, 0.96f);
-                    Vector3 cleaveFore = new Vector3(-0.10f, -0.18f, 0.96f);
-                    Vector3 cleaveBlade = new Vector3(-0.04f, 0.16f, 0.98f);
+                    Vector3 windUpper = new Vector3(0.50f + sideOffset * 0.2f, 0.40f, -0.20f);
+                    Vector3 windFore = new Vector3(0.15f + sideOffset * 0.25f, 0.88f, -0.24f);
+                    Vector3 windBlade = new Vector3(0.12f + sideOffset * 0.35f, 0.78f, -0.58f);
+
+                    Vector3 cleaveUpper = new Vector3(0.14f, -0.06f + holdTremor, 0.98f);
+                    Vector3 cleaveFore = new Vector3(-0.10f - sideOffset * 0.20f, 0.04f + holdTremor, 0.96f);
+                    Vector3 cleaveBlade = new Vector3(-0.08f - sideOffset * 0.25f, 0.38f + holdTremor, 0.92f);
 
                     rightUpperArmDir = Vector3.Lerp(windUpper, cleaveUpper, t);
                     rightForearmDir = Vector3.Lerp(windFore, cleaveFore, t);
-                    leftUpperArmDir = new Vector3(-0.55f, -0.60f, 0.30f);
-                    leftForearmDir = new Vector3(-0.18f, 0.12f, 0.86f);
+                    leftUpperArmDir = new Vector3(-0.55f, -0.56f, 0.36f);
+                    leftForearmDir = new Vector3(-0.12f, 0.16f, 0.88f);
                     bladeUpDir = Vector3.Slerp(windBlade, cleaveBlade, t);
                     torsoPitch = Mathf.Lerp(-14f, 18f, t);
                     torsoTwist = Mathf.Lerp(-26f, 28f, t);
@@ -863,12 +1231,55 @@ namespace DigitDuelist
                     break;
                 }
 
+                case CinematicPoseState.ParryBlock:
+                {
+                    // Braced defensive guard: shield pulled in, blade raised diagonally across centerline to meet strike
+                    float t = Mathf.Clamp01(posePhase);
+                    float blockTremor = t >= 0.95f && Application.isPlaying ? Mathf.Sin(Time.time * 46f) * 0.03f : 0f;
+                    rightUpperArmDir = Vector3.Lerp(rightUpperArmDir, new Vector3(0.24f, 0.18f + blockTremor, 0.92f), t);
+                    rightForearmDir = Vector3.Lerp(rightForearmDir, new Vector3(-0.26f, 0.44f + blockTremor, 0.84f), t);
+                    leftUpperArmDir = Vector3.Lerp(leftUpperArmDir, new Vector3(-0.22f, -0.26f, 0.92f), t);
+                    leftForearmDir = Vector3.Lerp(leftForearmDir, new Vector3(0.42f, 0.36f, 0.80f), t);
+                    bladeUpDir = Vector3.Slerp(bladeUpDir, new Vector3(-0.34f, 0.78f + blockTremor, 0.52f), t);
+
+                    torsoPitch = Mathf.Lerp(torsoPitch, 10f, t);
+                    torsoTwist = Mathf.Lerp(torsoTwist, -18f, t);
+                    animateLegs = true;
+                    rThighPitchDeg = Mathf.Lerp(0f, -16f, t);
+                    rShinPitchDeg = Mathf.Lerp(0f, -22f, t);
+                    lThighPitchDeg = Mathf.Lerp(0f, 18f, t);
+                    lShinPitchDeg = Mathf.Lerp(0f, -8f, t);
+                    break;
+                }
+
+                case CinematicPoseState.ClashRecoil:
+                {
+                    // Brief physical shock recoil after blade impact before snapping back into guard
+                    float t = Mathf.Clamp01(posePhase);
+                    float shock = Mathf.Sin(t * Mathf.PI);
+                    Vector3 blockUpper = new Vector3(0.24f, 0.18f, 0.92f);
+                    Vector3 blockFore = new Vector3(-0.26f, 0.44f, 0.84f);
+                    Vector3 blockBlade = new Vector3(-0.34f, 0.78f, 0.52f);
+
+                    rightUpperArmDir = Vector3.Lerp(blockUpper, new Vector3(0.48f, -0.32f, 0.52f), shock);
+                    rightForearmDir = Vector3.Lerp(blockFore, new Vector3(0.08f, 0.34f, 0.85f), shock);
+                    leftUpperArmDir = Vector3.Lerp(leftUpperArmDir, new Vector3(-0.46f, -0.48f, 0.62f), shock);
+                    bladeUpDir = Vector3.Slerp(blockBlade, new Vector3(0.18f, 0.72f, 0.66f), shock);
+
+                    torsoPitch = Mathf.Lerp(10f, -12f, shock) * (1f - t * 0.5f);
+                    torsoTwist = Mathf.Lerp(-18f, 12f, shock) * (1f - t * 0.5f);
+                    animateLegs = true;
+                    rThighPitchDeg = Mathf.Lerp(-16f, 0f, t);
+                    lThighPitchDeg = Mathf.Lerp(18f, 0f, t);
+                    break;
+                }
+
                 case CinematicPoseState.AttackRecover:
                 {
                     float t = Mathf.Clamp01(posePhase);
-                    Vector3 cleaveUpper = new Vector3(0.16f, -0.18f, 0.96f);
-                    Vector3 cleaveFore = new Vector3(-0.10f, -0.18f, 0.96f);
-                    Vector3 cleaveBlade = new Vector3(-0.04f, 0.16f, 0.98f);
+                    Vector3 cleaveUpper = new Vector3(0.14f, -0.06f, 0.98f);
+                    Vector3 cleaveFore = new Vector3(-0.10f, 0.04f, 0.96f);
+                    Vector3 cleaveBlade = new Vector3(-0.08f, 0.38f, 0.92f);
 
                     rightUpperArmDir = Vector3.Lerp(cleaveUpper, rightUpperArmDir, t);
                     rightForearmDir = Vector3.Lerp(cleaveFore, rightForearmDir, t);
@@ -1011,6 +1422,14 @@ namespace DigitDuelist
             weaponTrail.emitting = false;
         }
 
+        private void UpdateGroundShadowAnchor()
+        {
+            if (groundShadowGo == null) return;
+            Vector3 pos = transform.position;
+            groundShadowGo.transform.position = new Vector3(pos.x, baseGroundY + 0.015f, lockedZ);
+            groundShadowGo.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        }
+
         private void EnsureGroundContactShadow()
         {
             if (!Application.isPlaying) return;
@@ -1022,12 +1441,12 @@ namespace DigitDuelist
 
             if (groundShadowGo != null) return;
 
-            groundShadowGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            groundShadowGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
             groundShadowGo.name = "GroundContactShadow";
             groundShadowGo.transform.SetParent(transform, false);
-            groundShadowGo.transform.localPosition = new Vector3(0f, 0.01f, 0f);
-            groundShadowGo.transform.localRotation = Quaternion.identity;
-            groundShadowGo.transform.localScale = new Vector3(0.84f, 0.004f, 0.48f);
+            groundShadowGo.transform.localPosition = new Vector3(0f, 0.015f, 0f);
+            groundShadowGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            groundShadowGo.transform.localScale = new Vector3(1.12f, 0.56f, 1f);
 
             Collider col = groundShadowGo.GetComponent<Collider>();
             if (col != null) Destroy(col);
@@ -1035,15 +1454,56 @@ namespace DigitDuelist
             Renderer r = groundShadowGo.GetComponent<Renderer>();
             if (r != null)
             {
-                Shader shadowShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-                Material shadowMat = new Material(shadowShader);
-                Color shadowCol = new Color(0.02f, 0.05f, 0.02f, 0.40f);
-                if (shadowMat.HasProperty("_BaseColor")) shadowMat.SetColor("_BaseColor", shadowCol);
-                if (shadowMat.HasProperty("_Color")) shadowMat.color = shadowCol;
-                r.material = shadowMat;
+                cachedShadowTex = CreateSoftShadowTexture();
+                Shader shadowShader = Shader.Find("Universal Render Pipeline/Unlit")
+                    ?? Shader.Find("Sprites/Default");
+                cachedShadowMat = new Material(shadowShader);
+                if (cachedShadowMat.HasProperty("_Surface"))
+                {
+                    cachedShadowMat.SetFloat("_Surface", 1f); // Transparent
+                    cachedShadowMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    cachedShadowMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    cachedShadowMat.SetInt("_ZWrite", 0);
+                    cachedShadowMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    cachedShadowMat.renderQueue = 3000;
+                }
+                if (cachedShadowMat.HasProperty("_BaseMap")) cachedShadowMat.SetTexture("_BaseMap", cachedShadowTex);
+                if (cachedShadowMat.HasProperty("_MainTex")) cachedShadowMat.mainTexture = cachedShadowTex;
+                if (cachedShadowMat.HasProperty("_BaseColor")) cachedShadowMat.SetColor("_BaseColor", Color.white);
+                if (cachedShadowMat.HasProperty("_Color")) cachedShadowMat.color = Color.white;
+
+                r.material = cachedShadowMat;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
             }
+        }
+
+        private static Texture2D CreateSoftShadowTexture()
+        {
+            const int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "Proc_KnightGroundShadow",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x - half) / half;
+                    float ny = (y - half) / half;
+                    float distSq = Mathf.Clamp01(nx * nx + ny * ny);
+                    float falloff = 1f - distSq;
+                    float alpha = falloff * falloff * 0.52f;
+                    tex.SetPixel(x, y, new Color(0.01f, 0.04f, 0.01f, alpha));
+                }
+            }
+
+            tex.Apply(false, false);
+            return tex;
         }
     }
 }
